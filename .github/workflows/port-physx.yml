@@ -36,9 +36,10 @@ jobs:
           path: ${{ runner.temp }}/physx
           if-no-files-found: error
 
+  # Cross-build on an Intel runner, because GitHub often has no free arm64 runner.
   macos-arm64:
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: macos-26-intel
+    timeout-minutes: 60
     env:
       MACOSX_DEPLOYMENT_TARGET: '26.0'
     defaults:
@@ -55,29 +56,33 @@ jobs:
       - name: Tools
         run: |
           sw_vers
-          sysctl -n machdep.cpu.brand_string hw.logicalcpu
+          uname -m
           clang++ --version
           cmake --version
           command -v ninja || echo "no ninja, using make"
 
-      - name: Build and test (scalar vector code, the default)
-        run: port/physx/build-physx.sh --work "$RUNNER_TEMP/scalar" --prefix "$RUNNER_TEMP/physx"
+      - name: Build
+        run: port/physx/build-physx.sh --arch arm64 --work "$RUNNER_TEMP/scalar" --prefix "$RUNNER_TEMP/physx"
 
       - name: Check the libraries
         run: |
           cd "$RUNNER_TEMP/physx/lib"
           for lib in *.a; do
-            echo "$lib: $(lipo -archs "$lib"), minos $(otool -l "$lib" | awk '/minos/ {print $2}' | sort -u | tr '\n' ' ')"
+            archs=$(lipo -archs "$lib")
+            echo "$lib: $archs, minos $(otool -l "$lib" | awk '/minos/ {print $2}' | sort -u | tr '\n' ' ')"
+            [ "$archs" = arm64 ]
           done
 
       - name: Link without CMake, in the documented order
         run: |
           p=$RUNNER_TEMP/physx
-          clang++ -std=c++20 -O2 -DPX_PHYSX_STATIC_LIB -DDISABLE_CUDA_PHYSX -I"$p/include" -I"$p/include/physx" \
-            port/physx/test/physx_smoke.cpp -o "$RUNNER_TEMP/smoke-plain" -L"$p/lib" \
+          mkdir -p "$RUNNER_TEMP/smoke"
+          clang++ -arch arm64 -std=c++20 -O2 -DPX_PHYSX_STATIC_LIB -DDISABLE_CUDA_PHYSX -I"$p/include" -I"$p/include/physx" \
+            port/physx/test/physx_smoke.cpp -o "$RUNNER_TEMP/smoke/smoke-plain" -L"$p/lib" \
             -lPhysXCharacterKinematic -lPhysXExtensions -lPhysX -lPhysXPvdSDK -lPhysXCooking -lPhysXCommon -lPhysXFoundation
-          "$RUNNER_TEMP/smoke-plain" > smoke.log || { cat smoke.log; exit 1; }
-          tail -2 smoke.log
+          cp "$RUNNER_TEMP/scalar/test-build/physx_smoke" "$RUNNER_TEMP/smoke/smoke-scalar"
+          file "$RUNNER_TEMP"/smoke/*
+          codesign -dv "$RUNNER_TEMP/smoke/smoke-scalar"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -85,15 +90,44 @@ jobs:
           path: ${{ runner.temp }}/physx
           if-no-files-found: error
 
-      # The two steps below only give information. They do not decide whether the build is good.
-      - name: Info - NEON variant
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: port/physx/build-physx.sh --neon --work "$RUNNER_TEMP/neon"
-
+      # The next two steps only give information. They do not decide whether the build is good.
       - name: Info - do the unpatched headers in the game's vendor folder compile here?
-        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           v=Hell2025/Hell2025/vendor/physx/include
-          clang++ -std=c++20 -fsyntax-only -DPX_PHYSX_STATIC_LIB -I"$v" -I"$v/physx" port/physx/test/physx_smoke.cpp
+          clang++ -arch arm64 -std=c++20 -fsyntax-only -DPX_PHYSX_STATIC_LIB -I"$v" -I"$v/physx" port/physx/test/physx_smoke.cpp
+
+      - name: Info - NEON variant
+        continue-on-error: true
+        run: |
+          port/physx/build-physx.sh --arch arm64 --neon --work "$RUNNER_TEMP/neon"
+          cp "$RUNNER_TEMP/neon/test-build/physx_smoke" "$RUNNER_TEMP/smoke/smoke-neon"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: physx-smoke-macos-arm64
+          path: ${{ runner.temp }}/smoke
+
+  # Runs the test programs on real Apple Silicon. May fail because no runner is free.
+  macos-arm64-test:
+    needs: macos-arm64
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: physx-smoke-macos-arm64
+      - name: Run
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.logicalcpu
+          chmod +x smoke-*
+          status=0
+          for t in smoke-scalar smoke-plain; do echo "== $t"; ./$t || status=1; done
+          if [ -f smoke-neon ]; then echo "== smoke-neon (information only)"; ./smoke-neon || true; fi
+          exit $status
