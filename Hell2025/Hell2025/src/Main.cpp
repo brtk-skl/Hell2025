@@ -17,6 +17,8 @@
 
 #include "Unloved/Unloved.h"
 
+#include <cstdint>
+#include <cstdlib>
 #include <iostream>
 
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE
@@ -26,7 +28,14 @@ int main() {
     std::cout << "We are all alone on life's journey, held captive by the limitations of human consciousness.\n";
 
     // Engine Init
-    if (!Hell::BackEnd::Init(API::OPENGL, WindowedMode::WINDOWED, "Unloved", 2048)) {
+    uint32_t maxTextureResolution = 2048;
+    #ifndef _WIN32
+    // Lower values save graphics memory, 0 keeps the default
+    if (const char* value = std::getenv("HELL_MAX_TEXTURE")) {
+        if (const int resolution = std::atoi(value); resolution > 0) maxTextureResolution = uint32_t(resolution);
+    }
+    #endif
+    if (!Hell::BackEnd::Init(API::OPENGL, WindowedMode::WINDOWED, "Unloved", maxTextureResolution)) {
         return -1;
     }
 

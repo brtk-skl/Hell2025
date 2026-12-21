@@ -8,7 +8,7 @@
 layout(location = 0) in vec3 vPosition;
 layout(location = 2) in vec2 vTexCoord;
 
-layout(std430, binding = SSBO_IDX_SCENE_RENDER_ITEMS) readonly buffer sceneRenderItemsBuffer { RenderItem sceneRenderItems[]; };
+readonly restrict layout(std430, binding = SSBO_IDX_SCENE_RENDER_ITEMS) buffer sceneRenderItemsBuffer { RenderItem sceneRenderItems[]; };
 layout(std430, binding = SSBO_IDX_DRAW_RENDER_ITEM_INDICES) readonly buffer drawRenderItemIndicesBuffer { uint drawRenderItemIndices[]; };
 
 struct PointShadowFaceData {
