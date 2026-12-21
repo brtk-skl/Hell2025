@@ -95,11 +95,12 @@ namespace HellLauncher.UI
 
         public InfoCard(string captionText)
         {
-            BackColor = Theme.Card;
-            Padding = new Padding(16, 12, 16, 12);
+            // Erst die Labels anlegen: BackColor/Controls.Add loesen schon ein Layout aus
             caption = Theme.Label(captionText, 8f, Theme.Muted, FontStyle.Bold);
             value = Theme.Label("–", 16f, Theme.Text, FontStyle.Bold);
             detail = Theme.Label("", 9f, Theme.Muted);
+            BackColor = Theme.Card;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Controls.Add(caption);
             Controls.Add(value);
             Controls.Add(detail);
@@ -108,6 +109,7 @@ namespace HellLauncher.UI
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
+            if (caption == null) return;
             int w = Width - 32;
             caption.SetBounds(16, 12, w, 18);
             value.SetBounds(16, 32, w, 32);

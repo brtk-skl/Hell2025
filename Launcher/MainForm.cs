@@ -28,7 +28,8 @@ namespace HellLauncher
         readonly Label lblTitle, lblSub, lblNotesCaption, lblFolder, lblStatus;
         readonly LinkLabel lnkRun, lnkFolder;
         readonly InfoCard cardInstalled, cardLatest;
-        readonly TextBox txtNotes;
+        readonly RichTextBox txtNotes;
+        readonly Panel notesFrame;
         readonly SlimBar bar;
         readonly Button btnMain, btnPlay, btnRefresh, btnVerify, btnOpen, btnGitHub;
         readonly System.Windows.Forms.Timer refreshTimer;
@@ -81,32 +82,38 @@ namespace HellLauncher
             lblNotesCaption = Theme.Label("ÄNDERUNGEN IM NEUESTEN BUILD", 8f, Theme.Muted, FontStyle.Bold);
             lblNotesCaption.SetBounds(32, 240, 816, 18);
 
-            txtNotes = new TextBox
+            notesFrame = new Panel { BackColor = Theme.Card, Padding = new Padding(12, 10, 4, 10) };
+            notesFrame.SetBounds(32, 262, 816, 170);
+            notesFrame.Paint += (s, e) => { using (var p = new Pen(Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, notesFrame.Width - 1, notesFrame.Height - 1); };
+            txtNotes = new RichTextBox
             {
-                Multiline = true,
                 ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                BorderStyle = BorderStyle.FixedSingle,
+                ScrollBars = RichTextBoxScrollBars.Vertical,
+                BorderStyle = BorderStyle.None,
                 BackColor = Theme.Card,
                 ForeColor = Theme.Text,
                 Font = Theme.Font(9.5f),
-                TabStop = false
+                DetectUrls = false,
+                TabStop = false,
+                Dock = DockStyle.Fill
             };
-            txtNotes.SetBounds(32, 262, 816, 170);
+            notesFrame.Controls.Add(txtNotes);
 
             lblFolder = Theme.Label("", 9f, Theme.Muted);
-            lblFolder.SetBounds(32, 444, 700, 20);
+            lblFolder.AutoSize = true;
+            lblFolder.MaximumSize = new Size(640, 0);
+            lblFolder.Location = new Point(32, 444);
             lnkFolder = new LinkLabel
             {
-                Text = "Ordner ändern",
-                AutoSize = false,
-                TextAlign = ContentAlignment.MiddleRight,
+                Text = "ändern",
+                AutoSize = true,
                 BackColor = Color.Transparent,
-                LinkColor = Theme.Muted,
-                ActiveLinkColor = Theme.Text,
+                Font = Theme.Font(9f),
+                LinkColor = Theme.Accent,
+                ActiveLinkColor = Theme.AccentHover,
                 LinkBehavior = LinkBehavior.HoverUnderline
             };
-            lnkFolder.SetBounds(738, 444, 110, 20);
+            lnkFolder.Location = new Point(400, 444);
             lnkFolder.LinkClicked += (s, e) => ChangeFolder();
 
             bar = new SlimBar();
@@ -131,7 +138,7 @@ namespace HellLauncher
             btnGitHub = Theme.Button("GitHub", false);
             btnGitHub.Click += (s, e) => OpenUrl(gh != null ? gh.ReleasesPage : null);
 
-            Controls.AddRange(new Control[] { lblTitle, lblSub, cardInstalled, cardLatest, lnkRun, lblNotesCaption, txtNotes,
+            Controls.AddRange(new Control[] { lblTitle, lblSub, cardInstalled, cardLatest, lnkRun, lblNotesCaption, notesFrame,
                 lblFolder, lnkFolder, bar, lblStatus, btnMain, btnPlay, btnRefresh, btnVerify, btnOpen, btnGitHub });
 
             refreshTimer = new System.Windows.Forms.Timer { Interval = 3 * 60 * 1000 };
@@ -239,11 +246,14 @@ namespace HellLauncher
                     Format.Date(latest.PublishedAt) + "  ·  " + Format.Short(manifest.Commit) + "  ·  " + Format.Bytes(manifest.TotalBytes) + " Assets");
 
             var notes = latest != null ? latest.Body : state.Notes;
-            txtNotes.Text = string.IsNullOrEmpty(notes) ? "" : notes.Replace("\r\n", "\n").Replace("\n", "\r\n");
+            if (string.IsNullOrEmpty(notes))
+                notes = latest == null ? "Sobald der erste Build auf GitHub fertig ist, stehen hier die Änderungen (Commit-Nachrichten)." : "";
+            txtNotes.Text = notes.Replace("\r\n", "\n").Replace("\n", "\r\n");
 
             RenderRun();
 
             lblFolder.Text = inst == null ? "Spielordner: noch nicht gewählt" : "Spielordner: " + inst.InstallDir;
+            lnkFolder.Location = new Point(lblFolder.Right + 6, lblFolder.Top);
 
             if (busy)
             {
@@ -252,7 +262,7 @@ namespace HellLauncher
             }
             else if (!Installed)
             {
-                btnMain.Text = state.IsInstalled ? "REPARIEREN" : "INSTALLIEREN";
+                btnMain.Text = latest == null || manifest == null ? "WARTE AUF BUILD" : state.IsInstalled ? "REPARIEREN" : "INSTALLIEREN";
                 btnMain.Enabled = latest != null && manifest != null;
             }
             else if (UpdateAvailable)
@@ -265,6 +275,9 @@ namespace HellLauncher
                 btnMain.Text = "SPIELEN";
                 btnMain.Enabled = true;
             }
+
+            btnMain.BackColor = btnMain.Enabled ? Theme.Accent : Theme.Border;
+            btnMain.ForeColor = btnMain.Enabled ? Theme.Text : Theme.Muted;
 
             btnPlay.Visible = !busy && Installed && UpdateAvailable;
             int x = btnPlay.Visible ? 32 + 150 + 8 : 32;
