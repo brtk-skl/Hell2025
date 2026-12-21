@@ -1,0 +1,53 @@
+name: Mac-Build
+
+on:
+  push:
+    branches: [port/mac]
+  workflow_dispatch:
+
+concurrency:
+  group: port-mac
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '26.0'
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            Hell2025/Hell2025/src
+            Hell2025/Hell2025/vendor
+            Hell2025/Hell2025/platform
+            Hell2025/Hell2025/res/shaders
+      - run: brew install ninja ccache
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-mac-${{ github.run_id }}
+          restore-keys: ccache-mac-
+      - name: PhysX
+        continue-on-error: true
+        run: |
+          git fetch --depth 1 origin port/physx
+          mkdir -p "$RUNNER_TEMP/physx-src" "$RUNNER_TEMP/physx/lib"
+          git archive FETCH_HEAD port/physx | tar -x -C "$RUNNER_TEMP/physx-src"
+          "$RUNNER_TEMP/physx-src/port/physx/build-physx.sh" --work "$RUNNER_TEMP/physx-work" --prefix "$RUNNER_TEMP/physx" --no-test
+      - name: Spiel
+        run: |
+          xcodebuild -version; clang --version
+          cmake -G Ninja -S Hell2025/Hell2025 -B build -DPHYSX_ROOT="$RUNNER_TEMP/physx" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ninja -C build -k 0
+          otool -L build/Hell2025
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Hell2025-mac-roh
+          path: build/Hell2025
