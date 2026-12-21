@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: brtk-skl <366752616+brtk-skl@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 22:53:48 +0000
+Subject: [PATCH 11/13] zink: Raise the number of bindless handles to 4096
+
+Handle 0 is reserved, so 1023 textures could be resident. Hell2025 makes
+every texture of its resource manager resident, about 800 at this time.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/gallium/drivers/zink/zink_types.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index cb0fe7d..b363c7a 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -88,7 +88,7 @@
+ /* explicit clamping because descriptor caching used to exist */
+ #define ZINK_MAX_SHADER_IMAGES 32
+ /* total number of bindless ids that can be allocated */
+-#define ZINK_MAX_BINDLESS_HANDLES 1024
++#define ZINK_MAX_BINDLESS_HANDLES 4096
+ 
+ /* enum zink_descriptor_type */
+ #define ZINK_MAX_DESCRIPTOR_SETS 6

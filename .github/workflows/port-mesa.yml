@@ -8,28 +8,83 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  mesa:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
           filter: blob:none
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            port/mesa
-      - name: Machine
+            /port/mesa/
+            /Hell2025/Hell2025/vendor/glad/
+            /Hell2025/Hell2025/src/Unloved/Render/API/OpenGL/Create/
+            /Hell2025/Hell2025/res/shaders/
+      - name: Machine and Metal
         run: |
           sw_vers; uname -a; sysctl -n hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
-          xcodebuild -version; xcrun --show-sdk-version; ls /Applications | grep -i xcode
+          xcodebuild -version; xcrun --show-sdk-version
           system_profiler SPDisplaysDataType || true
-      - name: Metal
-        run: |
-          clang -fobjc-arc -o /tmp/metal_probe port/mesa/probe/metal_probe.m -framework Cocoa -framework Metal -framework QuartzCore
-          /tmp/metal_probe
-          xcrun metal --version || true
-      - name: Homebrew bottles
+          clang -fobjc-arc -o "$RUNNER_TEMP/metal_probe" port/mesa/probe/metal_probe.m -framework Cocoa -framework Metal -framework QuartzCore
+          "$RUNNER_TEMP/metal_probe" || true
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: out/mesa
+          key: mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/LICENSES.md', 'port/mesa/patches/**') }}
+      - name: Tools
         run: |
           brew update >/dev/null 2>&1 || true
-          brew info --json=v2 llvm libclc spirv-llvm-translator spirv-tools glslang vulkan-loader molten-vk bison meson ninja glfw | \
-            python3 -c 'import json,sys; [print(f["name"], f["versions"]["stable"], [i["version"] for i in f["installed"]], sorted(f["bottle"].get("stable",{}).get("files",{}))) for f in json.load(sys.stdin)["formulae"]]'
+          brew install -q bison llvm meson ninja pkgconf spirv-llvm-translator spirv-tools vulkan-loader 2>&1 | tail -5
+      - name: Build Mesa
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: time port/mesa/build.sh "$RUNNER_TEMP/mesa" out/mesa
+      - name: Build the test programs
+        run: |
+          port/mesa/check_libs.sh out/mesa/Frameworks
+          port/mesa/test/build_app.sh out/mesa Hell2025/Hell2025/vendor/glad "$RUNNER_TEMP/test" out/app
+          tar -C out -czf mesa-macos-arm64.tar.gz mesa
+          tar -C out/app -czf GLPortTest.tar.gz GLPortTest.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesa-macos-arm64
+          path: |
+            mesa-macos-arm64.tar.gz
+            GLPortTest.tar.gz
+      - name: Test on KosmicKrisp, without Homebrew
+        id: native
+        continue-on-error: true
+        run: |
+          sudo mv /opt/homebrew /opt/homebrew.off
+          trap 'sudo mv /opt/homebrew.off /opt/homebrew' EXIT
+          port/mesa/test/run_tests.sh out/app/GLPortTest.app Hell2025/Hell2025 results
+      - name: Native version, without the override
+        continue-on-error: true
+        run: |
+          MESA_GL_VERSION_OVERRIDE= MESA_GLSL_VERSION_OVERRIDE= out/app/GLPortTest.app/Contents/MacOS/gl_port_test --frames 1 2>&1 | head -20 | tee results/kosmickrisp-native-version.txt
+      # The same EGL, Zink and window code on Mesa's software Vulkan driver from Homebrew.
+      - name: Test on lavapipe
+        id: lavapipe
+        continue-on-error: true
+        run: |
+          brew install -q mesa 2>&1 | tail -3
+          ls /opt/homebrew/share/vulkan/icd.d
+          export VK_DRIVER_FILES=$(ls /opt/homebrew/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          TEST_NAME=lavapipe port/mesa/test/run_tests.sh out/app/GLPortTest.app Hell2025/Hell2025 results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mesa-test-results
+          path: |
+            results
+            ~/Library/Logs/DiagnosticReports
+      - name: Result
+        if: always()
+        run: |
+          echo "KosmicKrisp: ${{ steps.native.outcome }}, lavapipe: ${{ steps.lavapipe.outcome }}"
+          [ "${{ steps.native.outcome }}" = success ]

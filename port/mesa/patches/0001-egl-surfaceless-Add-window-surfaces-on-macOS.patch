@@ -1,0 +1,503 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: brtk-skl <366752616+brtk-skl@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 22:53:46 +0000
+Subject: [PATCH 01/13] egl/surfaceless: Add window surfaces on macOS
+
+With Zink the surfaceless platform now creates window surfaces that present
+to a CAMetalLayer. The native window is a CALayer. If it is not already a
+CAMetalLayer, a CAMetalLayer is added as a sublayer, so stock GLFW 3.4,
+which passes the plain layer of its NSView, works without changes.
+
+Based on patches 0036 and 0084 of https://github.com/IvanKarpan/hadron,
+rewritten for the current loader interface.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/egl/drivers/dri2/egl_dri2.c             |  10 +-
+ src/egl/drivers/dri2/egl_dri2.h             |   9 ++
+ src/egl/drivers/dri2/platform_surfaceless.c | 168 +++++++++++++++++++-
+ src/egl/drivers/dri2/surfaceless_metal.h    |  23 +++
+ src/egl/drivers/dri2/surfaceless_metal.m    |  99 ++++++++++++
+ src/egl/main/eglapi.c                       |   5 +
+ src/egl/meson.build                         |   9 ++
+ 7 files changed, 317 insertions(+), 6 deletions(-)
+ create mode 100644 src/egl/drivers/dri2/surfaceless_metal.h
+ create mode 100644 src/egl/drivers/dri2/surfaceless_metal.m
+
+diff --git a/src/egl/drivers/dri2/egl_dri2.c b/src/egl/drivers/dri2/egl_dri2.c
+index aee795b..4e0a040 100644
+--- a/src/egl/drivers/dri2/egl_dri2.c
++++ b/src/egl/drivers/dri2/egl_dri2.c
+@@ -496,7 +496,7 @@ dri2_pbuffer_visual_index(enum pipe_format format)
+ }
+ 
+ void
+-dri2_add_pbuffer_configs_for_visuals(struct _egl_display *disp)
++dri2_add_configs_for_visuals(struct _egl_display *disp, EGLint surface_type)
+ {
+    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+    unsigned int format_count[ARRAY_SIZE(dri2_pbuffer_visuals)] = {0};
+@@ -524,7 +524,7 @@ dri2_add_pbuffer_configs_for_visuals(struct _egl_display *disp)
+       };
+ 
+       dri2_conf = dri2_add_config(disp, dri2_dpy->driver_configs[i],
+-                                  EGL_PBUFFER_BIT, attr_list);
++                                  surface_type, attr_list);
+       if (dri2_conf)
+          format_count[idx]++;
+    }
+@@ -537,6 +537,12 @@ dri2_add_pbuffer_configs_for_visuals(struct _egl_display *disp)
+    }
+ }
+ 
++void
++dri2_add_pbuffer_configs_for_visuals(struct _egl_display *disp)
++{
++   dri2_add_configs_for_visuals(disp, EGL_PBUFFER_BIT);
++}
++
+ GLboolean
+ dri2_validate_egl_image(void *image, void *data)
+ {
+diff --git a/src/egl/drivers/dri2/egl_dri2.h b/src/egl/drivers/dri2/egl_dri2.h
+index 6e02b9f..97dadc5 100644
+--- a/src/egl/drivers/dri2/egl_dri2.h
++++ b/src/egl/drivers/dri2/egl_dri2.h
+@@ -377,6 +377,12 @@ struct dri2_egl_surface {
+    uint32_t gralloc_usage;
+ #endif
+ 
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   /* CAMetalLayer of a window surface */
++   void *metal_layer;
++   bool metal_opaque;
++#endif
++
+    /* surfaceless and device */
+    struct dri_image *front;
+    enum pipe_format visual;
+@@ -471,6 +477,9 @@ struct dri2_egl_config *
+ dri2_add_config(struct _egl_display *disp, const struct dri_config *dri_config,
+                 EGLint surface_type, const EGLint *attr_list);
+ 
++void
++dri2_add_configs_for_visuals(struct _egl_display *disp, EGLint surface_type);
++
+ void
+ dri2_add_pbuffer_configs_for_visuals(struct _egl_display *disp);
+ 
+diff --git a/src/egl/drivers/dri2/platform_surfaceless.c b/src/egl/drivers/dri2/platform_surfaceless.c
+index b21c708..fe3a7bb 100644
+--- a/src/egl/drivers/dri2/platform_surfaceless.c
++++ b/src/egl/drivers/dri2/platform_surfaceless.c
+@@ -37,6 +37,10 @@
+ #include "egl_dri2.h"
+ #include "eglglobals.h"
+ #include "kopper_interface.h"
++#ifdef VK_USE_PLATFORM_METAL_EXT
++#include <vulkan/vulkan_metal.h>
++#include "surfaceless_metal.h"
++#endif
+ #include "loader.h"
+ #include "loader_dri_helper.h"
+ #include "dri_util.h"
+@@ -108,7 +112,8 @@ surfaceless_image_get_buffers(struct dri_drawable *driDrawable, unsigned int for
+ 
+ static struct _egl_surface *
+ dri2_surfaceless_create_surface(struct _egl_display *disp, EGLint type,
+-                                struct _egl_config *conf, const EGLint *attrib_list)
++                                struct _egl_config *conf, void *native_window,
++                                const EGLint *attrib_list)
+ {
+    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+    struct dri2_egl_config *dri2_conf = dri2_egl_config(conf);
+@@ -126,9 +131,23 @@ dri2_surfaceless_create_surface(struct _egl_display *disp, EGLint type,
+    }
+ 
+    if (!dri2_init_surface(&dri2_surf->base, disp, type, conf, attrib_list,
+-                          false, NULL))
++                          false, native_window))
+       goto cleanup_surface;
+ 
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   if (type == EGL_WINDOW_BIT) {
++      dri2_surf->metal_layer = surfaceless_metal_layer_create(
++         native_window, &dri2_surf->metal_opaque);
++      if (!dri2_surf->metal_layer) {
++         _eglError(EGL_BAD_NATIVE_WINDOW, "eglCreateWindowSurface");
++         goto cleanup_surface;
++      }
++      surfaceless_metal_layer_size(dri2_surf->metal_layer, native_window,
++                                   &dri2_surf->base.Width,
++                                   &dri2_surf->base.Height);
++   }
++#endif
++
+    config = dri2_get_dri_config(dri2_conf, type, dri2_surf->base.GLColorspace);
+ 
+    if (!config) {
+@@ -147,6 +166,10 @@ dri2_surfaceless_create_surface(struct _egl_display *disp, EGLint type,
+    return &dri2_surf->base;
+ 
+ cleanup_surface:
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   if (dri2_surf->metal_layer)
++      surfaceless_metal_layer_destroy(dri2_surf->metal_layer, native_window);
++#endif
+    free(dri2_surf);
+    return NULL;
+ }
+@@ -160,6 +183,12 @@ surfaceless_destroy_surface(struct _egl_display *disp, struct _egl_surface *surf
+ 
+    driDestroyDrawable(dri2_surf->dri_drawable);
+ 
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   if (dri2_surf->metal_layer)
++      surfaceless_metal_layer_destroy(dri2_surf->metal_layer,
++                                      dri2_surf->base.NativeSurface);
++#endif
++
+    dri2_fini_surface(surf);
+    free(dri2_surf);
+    return EGL_TRUE;
+@@ -169,7 +198,7 @@ static struct _egl_surface *
+ dri2_surfaceless_create_pbuffer_surface(struct _egl_display *disp, struct _egl_config *conf,
+                                         const EGLint *attrib_list)
+ {
+-   return dri2_surfaceless_create_surface(disp, EGL_PBUFFER_BIT, conf,
++   return dri2_surfaceless_create_surface(disp, EGL_PBUFFER_BIT, conf, NULL,
+                                           attrib_list);
+ }
+ 
+@@ -179,6 +208,123 @@ static const struct dri2_egl_display_vtbl dri2_surfaceless_display_vtbl = {
+    .create_image = dri2_create_image_khr,
+ };
+ 
++#ifdef VK_USE_PLATFORM_METAL_EXT
++static EGLBoolean
++surfaceless_metal_swap_interval(struct _egl_display *disp,
++                                struct _egl_surface *surf, EGLint interval)
++{
++   struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surf);
++
++   if (surf->Type == EGL_WINDOW_BIT)
++      kopperSetSwapInterval(dri2_surf->dri_drawable, interval);
++   return EGL_TRUE;
++}
++
++static struct _egl_surface *
++surfaceless_metal_create_window_surface(struct _egl_display *disp,
++                                        struct _egl_config *conf,
++                                        void *native_window,
++                                        const EGLint *attrib_list)
++{
++   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
++   struct _egl_surface *surf =
++      dri2_surfaceless_create_surface(disp, EGL_WINDOW_BIT, conf,
++                                      native_window, attrib_list);
++
++   if (surf) {
++      surf->SwapInterval = dri2_dpy->default_swap_interval;
++      surfaceless_metal_swap_interval(disp, surf, surf->SwapInterval);
++   }
++   return surf;
++}
++
++static EGLBoolean
++surfaceless_metal_swap_buffers(struct _egl_display *disp,
++                               struct _egl_surface *draw, const EGLint *rects,
++                               EGLint n_rects)
++{
++   struct dri2_egl_surface *dri2_surf = dri2_egl_surface(draw);
++
++   if (draw->Type != EGL_WINDOW_BIT)
++      return EGL_TRUE;
++
++   if (kopperSwapBuffers(dri2_surf->dri_drawable,
++                         __DRI2_FLUSH_CONTEXT |
++                            __DRI2_FLUSH_INVALIDATE_ANCILLARY,
++                         n_rects, rects) < 0)
++      return _eglError(EGL_BAD_NATIVE_WINDOW, "eglSwapBuffers");
++
++   kopperQuerySurfaceSize(dri2_surf->dri_drawable, &dri2_surf->base.Width,
++                          &dri2_surf->base.Height);
++   return EGL_TRUE;
++}
++
++static EGLint
++surfaceless_metal_query_buffer_age(struct _egl_display *disp,
++                                   struct _egl_surface *surf)
++{
++   struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surf);
++
++   return surf->Type == EGL_WINDOW_BIT
++             ? kopperQueryBufferAge(dri2_surf->dri_drawable)
++             : 0;
++}
++
++static const struct dri2_egl_display_vtbl surfaceless_metal_display_vtbl = {
++   .create_window_surface = surfaceless_metal_create_window_surface,
++   .create_pbuffer_surface = dri2_surfaceless_create_pbuffer_surface,
++   .destroy_surface = surfaceless_destroy_surface,
++   .create_image = dri2_create_image_khr,
++   .swap_interval = surfaceless_metal_swap_interval,
++   .swap_buffers = surfaceless_metal_swap_buffers,
++   .query_buffer_age = surfaceless_metal_query_buffer_age,
++};
++
++static_assert(sizeof(struct kopper_vk_surface_create_storage) >=
++                 sizeof(VkMetalSurfaceCreateInfoEXT),
++              "");
++
++static void
++surfaceless_metal_set_surface_create_info(void *_draw,
++                                          struct kopper_loader_info *ci)
++{
++   struct dri2_egl_surface *dri2_surf = _draw;
++   VkMetalSurfaceCreateInfoEXT *metal =
++      (VkMetalSurfaceCreateInfoEXT *)&ci->bos;
++
++   /* Without a surface create info the drawable is a pbuffer. */
++   if (dri2_surf->base.Type != EGL_WINDOW_BIT)
++      return;
++
++   metal->sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
++   metal->pNext = NULL;
++   metal->flags = 0;
++   metal->pLayer = dri2_surf->metal_layer;
++   /* Nothing shows through an opaque window, whatever the alpha channel is. */
++   ci->present_opaque = dri2_surf->base.PresentOpaque || dri2_surf->metal_opaque;
++}
++
++static void
++surfaceless_metal_get_drawable_info(struct dri_drawable *draw, int *w, int *h,
++                                    void *loaderPrivate)
++{
++   struct dri2_egl_surface *dri2_surf = loaderPrivate;
++
++   if (dri2_surf->base.Type == EGL_WINDOW_BIT)
++      surfaceless_metal_layer_size(dri2_surf->metal_layer,
++                                   dri2_surf->base.NativeSurface,
++                                   &dri2_surf->base.Width,
++                                   &dri2_surf->base.Height);
++   *w = dri2_surf->base.Width;
++   *h = dri2_surf->base.Height;
++}
++
++static const __DRIkopperLoaderExtension kopper_metal_loader_extension = {
++   .SetSurfaceCreateInfo = surfaceless_metal_set_surface_create_info,
++   .GetDrawableInfo = surfaceless_metal_get_drawable_info,
++};
++#endif
++
+ static void
+ surfaceless_flush_front_buffer(struct dri_drawable *driDrawable, void *loaderPrivate)
+ {
+@@ -217,7 +363,11 @@ static const struct dri_loader_funcs swrast_loader_funcs = {
+ 
+ static const struct dri_loader_funcs kopper_loader_funcs = {
+    .image_lookup = &image_lookup_extension,
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   .kopper = &kopper_metal_loader_extension,
++#else
+    .kopper = &kopper_pbuffer_loader_extension,
++#endif
+ };
+ 
+ static bool
+@@ -408,12 +558,22 @@ dri2_initialize_surfaceless(struct _egl_display *disp)
+ #endif
+    dri2_set_WL_bind_wayland_display(disp);
+ 
+-   dri2_add_pbuffer_configs_for_visuals(disp);
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   if (dri2_dpy->kopper) {
++      dri2_add_configs_for_visuals(disp, EGL_WINDOW_BIT | EGL_PBUFFER_BIT);
++      disp->Extensions.EXT_present_opaque = EGL_TRUE;
++   } else
++#endif
++      dri2_add_pbuffer_configs_for_visuals(disp);
+ 
+    /* Fill vtbl last to prevent accidentally calling virtual function during
+     * initialization.
+     */
+    dri2_dpy->vtbl = &dri2_surfaceless_display_vtbl;
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   if (dri2_dpy->kopper)
++      dri2_dpy->vtbl = &surfaceless_metal_display_vtbl;
++#endif
+ 
+    return EGL_TRUE;
+ 
+diff --git a/src/egl/drivers/dri2/surfaceless_metal.h b/src/egl/drivers/dri2/surfaceless_metal.h
+new file mode 100644
+index 0000000..2989cad
+--- /dev/null
++++ b/src/egl/drivers/dri2/surfaceless_metal.h
+@@ -0,0 +1,23 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++
++#ifndef SURFACELESS_METAL_H
++#define SURFACELESS_METAL_H
++
++#include <stdbool.h>
++
++/* Returns a retained CAMetalLayer to present to. The native window is a
++ * CALayer. If it already is a CAMetalLayer it is used as it is, otherwise a
++ * CAMetalLayer that covers it is added as a sublayer. "opaque" is set if the
++ * layer belongs to a view of an opaque window. */
++void *surfaceless_metal_layer_create(void *native_layer, bool *opaque);
++
++void surfaceless_metal_layer_destroy(void *metal_layer, void *native_layer);
++
++/* Makes the sublayer follow the native layer and returns the size in pixels,
++ * computed the same way as in wsi_metal_layer_size(). */
++void surfaceless_metal_layer_size(void *metal_layer, void *native_layer,
++                                  int *width, int *height);
++
++#endif
+diff --git a/src/egl/drivers/dri2/surfaceless_metal.m b/src/egl/drivers/dri2/surfaceless_metal.m
+new file mode 100644
+index 0000000..1e61ffd
+--- /dev/null
++++ b/src/egl/drivers/dri2/surfaceless_metal.m
+@@ -0,0 +1,99 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "surfaceless_metal.h"
++
++#import <AppKit/AppKit.h>
++#import <QuartzCore/QuartzCore.h>
++
++/* The window of a layer-backed view. AppKit must only be used on the main
++ * thread. */
++static NSWindow *
++layer_window(CALayer *layer)
++{
++   id view = layer.delegate;
++
++   if (![NSThread isMainThread] || ![view isKindOfClass:[NSView class]])
++      return nil;
++   return [(NSView *)view window];
++}
++
++static void
++follow_native_layer(CAMetalLayer *metal, CALayer *layer)
++{
++   NSWindow *window = layer_window(layer);
++   CGFloat scale = window ? window.backingScaleFactor : layer.contentsScale;
++
++   if (CGRectEqualToRect(metal.frame, layer.bounds) &&
++       metal.contentsScale == scale)
++      return;
++
++   [CATransaction begin];
++   [CATransaction setDisableActions:YES];
++   metal.contentsScale = scale;
++   metal.frame = layer.bounds;
++   [CATransaction commit];
++}
++
++void *
++surfaceless_metal_layer_create(void *native_layer, bool *opaque)
++{
++   @autoreleasepool {
++      CALayer *layer = (CALayer *)native_layer;
++
++      if (![layer isKindOfClass:[CALayer class]])
++         return NULL;
++
++      *opaque = layer_window(layer).opaque;
++
++      if ([layer isKindOfClass:[CAMetalLayer class]])
++         return [layer retain];
++
++      CAMetalLayer *metal = [[CAMetalLayer alloc] init];
++      metal.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
++      metal.actions = @{
++         @"bounds" : [NSNull null],
++         @"position" : [NSNull null],
++         @"contents" : [NSNull null],
++         @"contentsScale" : [NSNull null],
++      };
++      follow_native_layer(metal, layer);
++
++      [CATransaction begin];
++      [CATransaction setDisableActions:YES];
++      [layer addSublayer:metal];
++      [CATransaction commit];
++      return metal;
++   }
++}
++
++void
++surfaceless_metal_layer_destroy(void *metal_layer, void *native_layer)
++{
++   @autoreleasepool {
++      CAMetalLayer *metal = (CAMetalLayer *)metal_layer;
++
++      if (metal_layer != native_layer)
++         [metal removeFromSuperlayer];
++      [metal release];
++   }
++}
++
++void
++surfaceless_metal_layer_size(void *metal_layer, void *native_layer,
++                             int *width, int *height)
++{
++   @autoreleasepool {
++      CAMetalLayer *metal = (CAMetalLayer *)metal_layer;
++
++      /* Off the main thread the autoresizing mask keeps the size right. */
++      if (metal_layer != native_layer && [NSThread isMainThread])
++         follow_native_layer(metal, (CALayer *)native_layer);
++
++      CGSize size = metal.bounds.size;
++      CGFloat scale = metal.contentsScale;
++      *width = MAX((int)(size.width * scale), 1);
++      *height = MAX((int)(size.height * scale), 1);
++   }
++}
+diff --git a/src/egl/main/eglapi.c b/src/egl/main/eglapi.c
+index e6c5e15..0e646ac 100644
+--- a/src/egl/main/eglapi.c
++++ b/src/egl/main/eglapi.c
+@@ -1054,8 +1054,13 @@ _eglCreateWindowSurfaceCommon(struct _egl_display *disp, EGLConfig config,
+    if (native_window == NULL)
+       RETURN_EGL_ERROR(disp, EGL_BAD_NATIVE_WINDOW, EGL_NO_SURFACE);
+ 
++   /* On macOS the surfaceless platform presents to a CAMetalLayer. */
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   if (disp && disp->Platform == _EGL_PLATFORM_DEVICE) {
++#else
+    if (disp && (disp->Platform == _EGL_PLATFORM_SURFACELESS ||
+                 disp->Platform == _EGL_PLATFORM_DEVICE)) {
++#endif
+       /* From the EGL_MESA_platform_surfaceless spec (v1):
+        *
+        *    eglCreatePlatformWindowSurface fails when called with a <display>
+diff --git a/src/egl/meson.build b/src/egl/meson.build
+index 1d68382..a74dd2e 100644
+--- a/src/egl/meson.build
++++ b/src/egl/meson.build
+@@ -147,6 +147,15 @@ else
+   error('No EGL driver available.')
+ endif
+ 
++if with_dri and with_platform_macos and with_gallium_zink
++  c_args_for_egl += '-DVK_USE_PLATFORM_METAL_EXT'
++  files_egl += files(
++    'drivers/dri2/surfaceless_metal.h',
++    'drivers/dri2/surfaceless_metal.m',
++  )
++  deps_for_egl += dependency('appleframeworks', modules : ['AppKit', 'QuartzCore'])
++endif
++
+ if cc.has_function('mincore')
+   c_args_for_egl += '-DHAVE_MINCORE'
+ endif

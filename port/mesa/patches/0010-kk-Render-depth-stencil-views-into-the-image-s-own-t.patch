@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: brtk-skl <366752616+brtk-skl@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 22:53:48 +0000
+Subject: [PATCH 10/13] kk: Render depth/stencil views into the image's own
+ texture
+
+Port of patch 0068 of https://github.com/IvanKarpan/hadron to current main.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/kosmickrisp/vulkan/kk_image_view.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/kosmickrisp/vulkan/kk_image_view.c b/src/kosmickrisp/vulkan/kk_image_view.c
+index d878258..6cbfd10 100644
+--- a/src/kosmickrisp/vulkan/kk_image_view.c
++++ b/src/kosmickrisp/vulkan/kk_image_view.c
+@@ -243,8 +243,14 @@ kk_image_view_init(struct kk_device *dev, struct kk_image_view *view,
+          /* Handle mutable formats */
+          if (view->vk.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+-            view->planes[view_plane].render_is_view = requires_format_change;
+-            if (requires_format_change) {
++            /* Depth/stencil attachments always render into the image's own
++             * texture, so that stencil written in one render pass is there in
++             * the next one. */
++            bool render_format_change =
++               requires_format_change &&
++               !util_format_is_depth_or_stencil(plane->layout.format.pipe);
++            view->planes[view_plane].render_is_view = render_format_change;
++            if (render_format_change) {
+                view->planes[view_plane].mtl_handle_render =
+                   mtl_new_texture_view_with(mtl_handle, &view_layout, false);
+             } else /* Subresource indices will be set in attachment descriptor */
