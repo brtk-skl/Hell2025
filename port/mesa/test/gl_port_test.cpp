@@ -403,7 +403,20 @@ void main() {
     result[i] = packUnorm4x8(textureLod(sampler2D(textureSamplers[i]), vec2(0.5), 0.0));
 }
 )"}}, "many bindless");
-    if (!Check(program != 0, "program links")) return;
+    // Every invocation samples the same handle at the same time, as GL_ARB_bindless_texture asks for.
+    const GLuint uniformProgram = Program({{GL_COMPUTE_SHADER, R"(
+#extension GL_ARB_bindless_texture : enable
+layout(local_size_x = 64) in;
+readonly restrict layout(std430, binding = 0) buffer A { uvec2 textureSamplers[]; };
+writeonly restrict layout(std430, binding = 1) buffer B { uint result[]; };
+void main() {
+    for (uint i = 0u; i < uint(textureSamplers.length()); i++) {
+        uint color = packUnorm4x8(textureLod(sampler2D(textureSamplers[i]), vec2(0.5), 0.0));
+        if (i % 64u == gl_LocalInvocationIndex) result[i] = color;
+    }
+}
+)"}}, "many bindless, uniform handle");
+    if (!Check(program != 0 && uniformProgram != 0, "programs link")) return;
     // The game keeps about 800 textures resident.
     for (int count : {1000, 3000}) {
         vector<GLuint> textures;
@@ -416,18 +429,22 @@ void main() {
         const GLuint out = Buffer(count * 4);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, in);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, out);
-        glUseProgram(program);
-        glDispatchCompute((count + 63) / 64, 1, 1);
-        glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-        vector<uint32_t> result(count);
-        glGetNamedBufferSubData(out, 0, count * 4, result.data());
-        int wrong = 0, zero = 0;
-        for (int i = 0; i < count; i++) {
-            const uint32_t expected = uint32_t(i & 255) | uint32_t(i >> 8) << 8 | uint32_t(255 - (i & 255)) << 16 | 0xff000000u;
-            wrong += result[i] != expected;
-            zero += handles[i] == 0;
+        for (const bool uniformHandle : {true, false}) {
+            glUseProgram(uniformHandle ? uniformProgram : program);
+            glDispatchCompute(uniformHandle ? 1 : (count + 63) / 64, 1, 1);
+            glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+            vector<uint32_t> result(count);
+            glGetNamedBufferSubData(out, 0, count * 4, result.data());
+            glClearNamedBufferData(out, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+            int wrong = 0, zero = 0;
+            for (int i = 0; i < count; i++) {
+                const uint32_t expected = uint32_t(i & 255) | uint32_t(i >> 8) << 8 | uint32_t(255 - (i & 255)) << 16 | 0xff000000u;
+                wrong += result[i] != expected;
+                zero += handles[i] == 0;
+            }
+            Check(wrong == 0 && zero == 0, Format("%d textures, %s", count, uniformHandle ? "one handle at a time" : "a different handle per invocation"),
+                  Format("%d wrong, %d without handle", wrong, zero), uniformHandle && count <= 1000);
         }
-        Check(wrong == 0 && zero == 0, Format("%d textures", count), Format("%d wrong, %d without handle", wrong, zero), count <= 1000);
         for (int i = 0; i < count; i++) {
             if (handles[i]) glMakeTextureHandleNonResidentARB(handles[i]);
         }
@@ -447,7 +464,7 @@ layout(std430, binding = 0) buffer A { uint values[]; };
 layout(std430, binding = 1) buffer B { uint total; uint dispatchArgs[3]; };
 layout(rgba16f, binding = 0) uniform writeonly image2D image;
 layout(r32ui, binding = 1) uniform uimage2D counter;
-layout(r11f_g11f_b10f, binding = 2) uniform writeonly image2D packed;
+layout(r11f_g11f_b10f, binding = 2) uniform writeonly image2D packedColor;
 layout(r8, binding = 3) uniform writeonly image2D small;
 shared uint sum;
 void main() {
@@ -455,7 +472,7 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     values[i] = i * 3u + 7u;
     imageStore(image, p, vec4(vec2(p) / 64.0, 0.25, 1.0));
-    imageStore(packed, p, vec4(0.5, vec2(p) / 64.0, 1.0));
+    imageStore(packedColor, p, vec4(0.5, vec2(p) / 64.0, 1.0));
     imageStore(small, p, vec4(float(p.x) / 64.0));
     imageAtomicAdd(counter, ivec2(0), 1u);
     if (gl_LocalInvocationIndex == 0u) sum = 0u;
@@ -618,8 +635,8 @@ void main() {
 #extension GL_ARB_gpu_shader_int64 : require
 #extension GL_NV_shader_atomic_int64 : require
 layout(local_size_x = 64) in;
-layout(std430, binding = 1) buffer B { uint64_t r[]; };
-void main() { atomicAdd(r[127], uint64_t(0x100000001ul)); }
+layout(std430, binding = 1) buffer B { int64_t r[]; };
+void main() { atomicAdd(r[127], int64_t(0x100000001l)); }
 )"}}, "atomic int64");
         Check(program != 0, "GL_NV_shader_atomic_int64 program links", "", false);
         if (program) glDeleteProgram(program);

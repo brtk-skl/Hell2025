@@ -44,18 +44,21 @@ jobs:
       - name: Build Mesa
         if: steps.cache.outputs.cache-hit != 'true'
         run: time port/mesa/build.sh "$RUNNER_TEMP/mesa" out/mesa
-      - name: Build the test programs
-        run: |
-          port/mesa/check_libs.sh out/mesa/Frameworks
-          port/mesa/test/build_app.sh out/mesa Hell2025/Hell2025/vendor/glad "$RUNNER_TEMP/test" out/app
-          tar -C out -czf mesa-macos-arm64.tar.gz mesa
-          tar -C out/app -czf GLPortTest.tar.gz GLPortTest.app
+      - run: tar -C out -czf mesa-macos-arm64.tar.gz mesa
       - uses: actions/upload-artifact@v4
         with:
           name: mesa-macos-arm64
-          path: |
-            mesa-macos-arm64.tar.gz
-            GLPortTest.tar.gz
+          path: mesa-macos-arm64.tar.gz
+      - name: Check the libraries
+        run: port/mesa/check_libs.sh out/mesa/Frameworks
+      - name: Build the test programs
+        run: |
+          port/mesa/test/build_app.sh out/mesa Hell2025/Hell2025/vendor/glad "$RUNNER_TEMP/test" out/app
+          tar -C out/app -czf GLPortTest.tar.gz GLPortTest.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GLPortTest-macos-arm64
+          path: GLPortTest.tar.gz
       - name: Test on KosmicKrisp, without Homebrew
         id: native
         continue-on-error: true
@@ -75,6 +78,7 @@ jobs:
           brew install -q mesa 2>&1 | tail -3
           ls /opt/homebrew/share/vulkan/icd.d
           export VK_DRIVER_FILES=$(ls /opt/homebrew/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          export LIBGL_ALWAYS_SOFTWARE=true # Zink takes a CPU device only with this
           TEST_NAME=lavapipe port/mesa/test/run_tests.sh out/app/GLPortTest.app Hell2025/Hell2025 results
       - uses: actions/upload-artifact@v4
         if: always()
