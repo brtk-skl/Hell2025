@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   mac:
-    runs-on: macos-26
+    runs-on: macos-26-intel # Baut fuer M-Chips. Die arm64-Rechner von GitHub sind oft ausgebucht.
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: '26.0'
@@ -39,11 +39,11 @@ jobs:
           git fetch --depth 1 origin port/physx
           mkdir -p "$RUNNER_TEMP/physx-src" "$RUNNER_TEMP/physx/lib"
           git archive FETCH_HEAD port/physx | tar -x -C "$RUNNER_TEMP/physx-src"
-          "$RUNNER_TEMP/physx-src/port/physx/build-physx.sh" --work "$RUNNER_TEMP/physx-work" --prefix "$RUNNER_TEMP/physx" --no-test
+          "$RUNNER_TEMP/physx-src/port/physx/build-physx.sh" --work "$RUNNER_TEMP/physx-work" --prefix "$RUNNER_TEMP/physx" --arch arm64 --no-test
       - name: Spiel
         run: |
           xcodebuild -version; clang --version
-          cmake -G Ninja -S Hell2025/Hell2025 -B build -DPHYSX_ROOT="$RUNNER_TEMP/physx" \
+          cmake -G Ninja -S Hell2025/Hell2025 -B build -DCMAKE_OSX_ARCHITECTURES=arm64 -DPHYSX_ROOT="$RUNNER_TEMP/physx" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           ninja -C build -k 0
           otool -L build/Hell2025
