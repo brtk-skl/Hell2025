@@ -1,5 +1,6 @@
 #include "GLFW.h"
 #include <glad/gl.h>
+#ifdef _WIN32
 #define NOMINMAX
 #include <Windows.h>
 #ifdef _MSC_VER
@@ -10,6 +11,9 @@
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 #include <Vulkan/vulkan.h>
+#else
+#include <GLFW/glfw3.h>
+#endif
 #include <iostream>
 #include <string>
 #include <unordered_map>
@@ -34,6 +38,9 @@ namespace Hell::BackEnd::GLFW {
     //void window_focus_callback(GLFWwindow* window, int focused);
 
     bool Init(API api, WindowedMode windowedMode) {
+        #ifdef __APPLE__
+        glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE); // Keep the working directory that contains res/
+        #endif
         glfwInit();
         glfwSetErrorCallback([](int error, const char* description) { std::cout << "GLFW Error (" << std::to_string(error) << "): " << description << "\n"; });
 
@@ -48,6 +55,9 @@ namespace Hell::BackEnd::GLFW {
             glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
             glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
         }
+        #ifdef __APPLE__
+        glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE); // One pixel per point, Retina would quadruple the GPU load
+        #endif
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
         glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_TRUE);
 
@@ -70,7 +80,7 @@ namespace Hell::BackEnd::GLFW {
             g_currentWindowWidth = g_windowedWidth;
             g_currentWindowHeight = g_windowedHeight;
             g_window = glfwCreateWindow(g_windowedWidth, g_windowedHeight, "Unloved", NULL, NULL);
-            glfwSetWindowPos(g_window, 0, 0);
+            if (g_window) glfwSetWindowPos(g_window, 0, 0);
         }
         else if (windowedMode == WindowedMode::FULLSCREEN) {
             g_currentWindowWidth = g_fullscreenWidth;
@@ -102,7 +112,11 @@ namespace Hell::BackEnd::GLFW {
     }
 
     void* GetWin32Window() {
+        #ifdef _WIN32
         return glfwGetWin32Window(g_window);
+        #else
+        return nullptr;
+        #endif
     }
 
     void MakeContextCurrent() {

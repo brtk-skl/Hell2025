@@ -165,7 +165,7 @@ void PowerPoleSet::CleanUp() {
     WorldBVH::MarkStaticSceneBvhDirty();
 }
 
-const std::vector<RenderItem>& const PowerPoleSet::GetRenderItems() {
+const std::vector<RenderItem>& PowerPoleSet::GetRenderItems() {
     return m_renderItems;
 }
 }

@@ -1,5 +1,7 @@
 #include "vk_shader.h"
+#ifndef HELL_NO_SHADERC
 #include "shaderc/shaderc.hpp"
+#endif
 #include "Hell/Render/API/Vulkan/Managers/vk_device_manager.h"
 #include <fstream>
 #include <iostream>
@@ -96,6 +98,7 @@ static std::string ReadShaderFileWithIncludes(const std::string& filepath, Vulka
     return ss.str();
 }
 
+#ifndef HELL_NO_SHADERC
 static shaderc_shader_kind GetShadercKind(VkShaderStageFlagBits stage) {
     switch (stage) {
     case VK_SHADER_STAGE_VERTEX_BIT:                  return shaderc_vertex_shader;
@@ -111,7 +114,13 @@ static shaderc_shader_kind GetShadercKind(VkShaderStageFlagBits stage) {
     }
 }
 
+#endif
+
 static std::vector<uint32_t> CompileGLSL(const std::string& path, VkShaderStageFlagBits stage) {
+#ifdef HELL_NO_SHADERC
+    std::cerr << "Cannot compile " << path << ": this build has no shaderc\n";
+    return {};
+#else
     VulkanShaderParseContext parseContext;
     std::string source = ReadShaderFileWithIncludes(path, parseContext);
     if (source.empty()) return {};
@@ -131,6 +140,7 @@ static std::vector<uint32_t> CompileGLSL(const std::string& path, VkShaderStageF
     }
 
     return { result.cbegin(), result.cend() };
+#endif
 }
 
 VulkanShaderModule::VulkanShaderModule(const std::string& filename, VkShaderStageFlagBits stage) {

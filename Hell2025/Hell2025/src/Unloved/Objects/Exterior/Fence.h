@@ -21,7 +21,7 @@ struct Fence {
     void Update();
     void CleanUp();
 
-    const std::vector<RenderItem>& const GetRenderItems();
+    const std::vector<RenderItem>& GetRenderItems();
 
     const uint64_t GetObjectId() const           { return m_objectId; }
     const glm::vec3& GetPosition() const         { return m_position; }

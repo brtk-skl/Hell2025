@@ -218,7 +218,7 @@ std::vector<std::string>& OpenGLShaderModule::GetLineMap() {
     return m_lineMap;
 }
 
-static void ParseFile(const std::string& filepath, std::string& outputString, std::vector<std::string>& lineToFile, ShaderParseContext& context, const std::string& rootFilepath) {
+void ParseFile(const std::string& filepath, std::string& outputString, std::vector<std::string>& lineToFile, ShaderParseContext& context, const std::string& rootFilepath) {
     std::string baseDir = std::filesystem::path(filepath).parent_path().string();
     std::string filename = std::filesystem::path(filepath).filename().string();
     std::ifstream file(filepath);

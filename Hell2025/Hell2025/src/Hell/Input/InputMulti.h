@@ -40,4 +40,7 @@ namespace Hell::InputMulti {
     void ConsumeKey(int keyboardIndex, int mouseIndex, unsigned int keyCode);
     void ResetMouseOffsets();
     void ClearKeyStates();
+#ifndef _WIN32
+    void IgnoreNextMouseDelta(); // Call after moving the cursor from code
+#endif
 }

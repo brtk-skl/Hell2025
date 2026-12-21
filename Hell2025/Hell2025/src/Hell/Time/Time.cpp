@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <exception>
 #include <format>
 
@@ -119,9 +120,18 @@ namespace Hell::Time {
 
     std::string FormatTimestamp(uint64_t timestamp) {
         try {
+            #ifdef _WIN32
             std::chrono::sys_time<std::chrono::seconds> timePoint{ std::chrono::seconds{timestamp} };
             std::chrono::zoned_time zonedTime{ std::chrono::current_zone(), timePoint };
             return std::format("{:%Y-%m-%d %H:%M:%S %Z}", zonedTime);
+            #else
+            // Apple's libc++ has no time zone database
+            const std::time_t time = static_cast<std::time_t>(timestamp);
+            std::tm local{};
+            char text[64];
+            if (!localtime_r(&time, &local) || std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S %Z", &local) == 0) return "Invalid Timestamp";
+            return text;
+            #endif
         }
         catch (const std::exception&) {
             return "Invalid Timestamp";

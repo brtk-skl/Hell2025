@@ -28,7 +28,7 @@ namespace Unloved {
         void SetScale(const glm::vec3& scale);
         void SetBoardCount(uint32_t boardCount);
 
-        const std::vector<RenderItem>& const GetRenderItems() { return m_renderItems; }
+        const std::vector<RenderItem>& GetRenderItems() { return m_renderItems; }
         const uint64_t GetObjectId() const                    { return m_objectId; }
         const JettyCreateInfo& GetCreateInfo() const          { return m_createInfo; }
         const glm::vec3& GetPosition() const                  { return m_createInfo.position; }

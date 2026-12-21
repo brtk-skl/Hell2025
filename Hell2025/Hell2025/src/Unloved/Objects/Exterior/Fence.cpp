@@ -224,7 +224,7 @@ RenderItem Fence::CreateWireRenderItem(RenderItem& localSpaceRenderItem, glm::ve
     return renderItem;
 }
 
-const std::vector<RenderItem>& const Fence::GetRenderItems() {
+const std::vector<RenderItem>& Fence::GetRenderItems() {
     return m_renderItems;
 }
 }

@@ -8,15 +8,137 @@
 #include <iostream>
 #include <vector>
 
+#ifdef _WIN32
 #define NOMINMAX
 #include <Windows.h>
 #ifdef _MSC_VER
 #undef GetObject
 #endif
+#else
+#include <GLFW/glfw3.h>
+#include <cmath>
+#endif
 
 namespace Hell::InputMulti {
     MouseState g_mouseStates[4];
     KeyboardState g_keyboardStates[4];
+
+#ifndef _WIN32
+    // Without Raw Input there is one mouse and one keyboard, read through GLFW.
+    // Key states are indexed by Windows virtual key codes, same as the Raw Input path.
+    int g_previousCursorMode = 0;
+    double g_previousCursorX = 0.0;
+    double g_previousCursorY = 0.0;
+    double g_cursorRemainderX = 0.0;
+    double g_cursorRemainderY = 0.0;
+    bool g_ignoreNextMouseDelta = true;
+
+    int GLFWKeyToVirtualKey(int key) {
+        if ((key >= GLFW_KEY_0 && key <= GLFW_KEY_9) || (key >= GLFW_KEY_A && key <= GLFW_KEY_Z)) return key;
+        if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F24) return 112 + key - GLFW_KEY_F1;
+        if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) return 96 + key - GLFW_KEY_KP_0;
+
+        switch (key) {
+            case GLFW_KEY_BACKSPACE:     return 8;
+            case GLFW_KEY_TAB:           return 9;
+            case GLFW_KEY_ENTER:
+            case GLFW_KEY_KP_ENTER:      return 13;
+            case GLFW_KEY_LEFT_SHIFT:
+            case GLFW_KEY_RIGHT_SHIFT:   return 16;
+            case GLFW_KEY_LEFT_CONTROL:
+            case GLFW_KEY_RIGHT_CONTROL: return 17;
+            case GLFW_KEY_LEFT_ALT:
+            case GLFW_KEY_RIGHT_ALT:     return 18;
+            case GLFW_KEY_PAUSE:         return 19;
+            case GLFW_KEY_CAPS_LOCK:     return 20;
+            case GLFW_KEY_ESCAPE:        return 27;
+            case GLFW_KEY_SPACE:         return 32;
+            case GLFW_KEY_PAGE_UP:       return 33;
+            case GLFW_KEY_PAGE_DOWN:     return 34;
+            case GLFW_KEY_END:           return 35;
+            case GLFW_KEY_HOME:          return 36;
+            case GLFW_KEY_LEFT:          return 37;
+            case GLFW_KEY_UP:            return 38;
+            case GLFW_KEY_RIGHT:         return 39;
+            case GLFW_KEY_DOWN:          return 40;
+            case GLFW_KEY_PRINT_SCREEN:  return 44;
+            case GLFW_KEY_INSERT:        return 45;
+            case GLFW_KEY_DELETE:        return 46;
+            case GLFW_KEY_KP_MULTIPLY:   return 106;
+            case GLFW_KEY_KP_ADD:        return 107;
+            case GLFW_KEY_KP_SUBTRACT:   return 109;
+            case GLFW_KEY_KP_DECIMAL:    return 110;
+            case GLFW_KEY_KP_DIVIDE:     return 111;
+            case GLFW_KEY_NUM_LOCK:      return 144;
+            case GLFW_KEY_SCROLL_LOCK:   return 145;
+            case GLFW_KEY_SEMICOLON:     return 186;
+            case GLFW_KEY_EQUAL:         return 187;
+            case GLFW_KEY_COMMA:         return 188;
+            case GLFW_KEY_MINUS:         return 189;
+            case GLFW_KEY_PERIOD:        return 190;
+            case GLFW_KEY_SLASH:         return 191;
+            case GLFW_KEY_GRAVE_ACCENT:  return 192;
+            case GLFW_KEY_LEFT_BRACKET:  return 219;
+            case GLFW_KEY_BACKSLASH:     return 220;
+            case GLFW_KEY_RIGHT_BRACKET: return 221;
+            case GLFW_KEY_APOSTROPHE:    return 222;
+            default:                     return -1;
+        }
+    }
+
+    GLFWwindow* GetGLFWWindow() {
+        return static_cast<GLFWwindow*>(Hell::BackEnd::GLFW::GetWindowPointer());
+    }
+
+    void Init() {
+        Logging::Init() << "Mouse/keyboard support (single device, GLFW)";
+    }
+
+    void IgnoreNextMouseDelta() {
+        g_ignoreNextMouseDelta = true;
+    }
+
+    void PollDevices() {
+        GLFWwindow* window = GetGLFWWindow();
+        if (!window || !Hell::BackEnd::GLFW::WindowHasFocus()) {
+            g_ignoreNextMouseDelta = true;
+            return;
+        }
+
+        KeyboardState& keyboard = g_keyboardStates[0];
+        bool down[256] = {};
+        for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; key++) {
+            const int virtualKey = GLFWKeyToVirtualKey(key);
+            if (virtualKey >= 0 && glfwGetKey(window, key) == GLFW_PRESS) down[virtualKey] = true;
+        }
+        for (int i = 0; i < 256; i++) keyboard.keyDown[i] = down[i];
+
+        MouseState& mouse = g_mouseStates[0];
+        mouse.leftMouseDown = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        mouse.rightMouseDown = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+
+        double x = 0.0, y = 0.0;
+        glfwGetCursorPos(window, &x, &y);
+        const int cursorMode = glfwGetInputMode(window, GLFW_CURSOR);
+        if (cursorMode != g_previousCursorMode) g_ignoreNextMouseDelta = true; // GLFW moves the cursor when the mode changes
+
+        if (!g_ignoreNextMouseDelta) {
+            g_cursorRemainderX += x - g_previousCursorX;
+            g_cursorRemainderY += y - g_previousCursorY;
+            const double wholeX = std::trunc(g_cursorRemainderX);
+            const double wholeY = std::trunc(g_cursorRemainderY);
+            g_cursorRemainderX -= wholeX;
+            g_cursorRemainderY -= wholeY;
+            mouse.xoffset -= static_cast<int>(wholeX);
+            mouse.yoffset += static_cast<int>(wholeY);
+        }
+
+        g_ignoreNextMouseDelta = false;
+        g_previousCursorMode = cursorMode;
+        g_previousCursorX = x;
+        g_previousCursorY = y;
+    }
+#else
     std::vector<HANDLE> g_mouseHandles;
     std::vector<HANDLE> g_keyboardHandles;
     const USHORT HID_USAGE_GENERIC_MOUSE = 0x02;
@@ -120,6 +242,7 @@ namespace Hell::InputMulti {
         RegisterDeviceOfType(HID_USAGE_GENERIC_MOUSE, eventWindow);
         RegisterDeviceOfType(HID_USAGE_GENERIC_KEYBOARD, eventWindow);
     }
+#endif
 
     void ResetState() {
         std::memset(g_keyboardStates, 0, sizeof(g_keyboardStates));
@@ -129,11 +252,15 @@ namespace Hell::InputMulti {
     void Update() {
         const float deltaTime = 1.0f / 60.0f;
 
+#ifdef _WIN32
         MSG msg;
         while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
+#else
+        PollDevices();
+#endif
 
         for (MouseState& state : g_mouseStates) {
             // Left mouse down/pressed
@@ -196,9 +323,14 @@ namespace Hell::InputMulti {
         }
 
         // Out of window focus? then remove any detected input
+#ifdef _WIN32
         HWND activeWindow = GetActiveWindow();
         HWND myWindow = (HWND)Hell::BackEnd::GLFW::GetWin32Window();
-        if ((void*)myWindow != (void*)activeWindow) {
+        const bool outOfFocus = (void*)myWindow != (void*)activeWindow;
+#else
+        const bool outOfFocus = !Hell::BackEnd::GLFW::WindowHasFocus();
+#endif
+        if (outOfFocus) {
             for (KeyboardState& state : g_keyboardStates) {
                 for (int i = 0; i < 350; i++) {
                     state.keyPressed[i] = false;

@@ -29,7 +29,11 @@ namespace Hell::File {
     uint64_t GetLastModifiedTime(const std::string& path) {
         try {
             auto ftime = std::filesystem::last_write_time(path);
+            #ifdef _WIN32
             auto systemTime = std::chrono::clock_cast<std::chrono::system_clock>(ftime);
+            #else
+            auto systemTime = std::chrono::file_clock::to_sys(ftime); // libc++ has no clock_cast
+            #endif
             return std::chrono::duration_cast<std::chrono::seconds>(systemTime.time_since_epoch()).count();
         }
         catch (const std::filesystem::filesystem_error& e) {
@@ -115,6 +119,10 @@ namespace Hell::File {
                 fileInfoList.push_back(fileInfo);
             }
         }
+        #ifndef _WIN32
+        // NTFS lists files alphabetically, other file systems in any order
+        std::sort(fileInfoList.begin(), fileInfoList.end(), [](const FileInfo& a, const FileInfo& b) { return a.path < b.path; });
+        #endif
         return fileInfoList;
     }
 }

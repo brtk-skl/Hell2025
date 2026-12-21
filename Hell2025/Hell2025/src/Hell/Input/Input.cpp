@@ -2,6 +2,9 @@
 
 #include "Hell/Backend/BackEnd.h"
 #include "Hell/Logging.h"
+#ifndef _WIN32
+#include "Hell/Input/InputMulti.h"
+#endif
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
@@ -228,6 +231,9 @@ namespace Hell::Input {
 
     void SetCursorPosition(int x, int y) {
         glfwSetCursorPos(g_window, static_cast<double>(x), static_cast<double>(y));
+        #ifndef _WIN32
+        InputMulti::IgnoreNextMouseDelta();
+        #endif
         g_mouseX = x;
         g_mouseY = y;
         g_mouseOffsetX = 0;

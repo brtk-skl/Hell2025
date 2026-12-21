@@ -97,7 +97,7 @@ namespace OpenGL::Renderer {
 
 
     OpenGLGrassMesh g_grassGeometryMesh;
-    GLuint g_indirectBuffer = 0;
+    static GLuint g_indirectBuffer = 0;
 
 #define MIN_GRASS_BLADE_SPACING 0.0185185185185185f
 #define MAX_GRASS_GRID_SIZE 432

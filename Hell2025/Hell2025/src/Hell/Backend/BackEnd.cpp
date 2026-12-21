@@ -33,10 +33,12 @@ namespace Synth = Hell::Synth;
 namespace Time = Hell::Time;
 
 // Prevent accidentally selecting integrated GPU
+#ifdef _WIN32
 extern "C" {
     __declspec(dllexport) unsigned __int32 AmdPowerXpressRequestHighPerformance = 0x1;
     __declspec(dllexport) unsigned __int32 NvOptimusEnablement = 0x1;
 }
+#endif
 
 namespace Hell::BackEnd {
     API g_api = API::UNDEFINED;
