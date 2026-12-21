@@ -1,5 +1,5 @@
-# Builds PhysX 5.3.1 for macOS arm64 and runs its smoke test. Runs only for the port/physx branch.
-name: Port PhysX (macOS)
+# Builds PhysX 5.3.1 for macOS arm64 and Linux x86_64 and runs its smoke test. Runs only for the port/physx branch.
+name: Port PhysX
 
 on:
   push:
@@ -9,6 +9,33 @@ permissions:
   contents: read
 
 jobs:
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: blob:none
+          sparse-checkout: port/physx
+
+      - name: Build and test
+        run: port/physx/build-physx.sh --work "$RUNNER_TEMP/work" --prefix "$RUNNER_TEMP/physx"
+
+      - name: Link without CMake, in the documented order, with GCC
+        run: |
+          p=$RUNNER_TEMP/physx
+          g++ -std=c++20 -O2 -DPX_PHYSX_STATIC_LIB -DDISABLE_CUDA_PHYSX -I"$p/include" -I"$p/include/physx" \
+            port/physx/test/physx_smoke.cpp -o "$RUNNER_TEMP/smoke-plain" -L"$p/lib" \
+            -lPhysXCharacterKinematic -lPhysXExtensions -lPhysX -lPhysXPvdSDK -lPhysXCooking -lPhysXCommon -lPhysXFoundation -pthread
+          "$RUNNER_TEMP/smoke-plain" > smoke.log || { cat smoke.log; exit 1; }
+          tail -2 smoke.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: physx-5.3.1-linux-x86_64
+          path: ${{ runner.temp }}/physx
+          if-no-files-found: error
+
   macos-arm64:
     runs-on: macos-26
     timeout-minutes: 45
@@ -49,7 +76,8 @@ jobs:
           clang++ -std=c++20 -O2 -DPX_PHYSX_STATIC_LIB -DDISABLE_CUDA_PHYSX -I"$p/include" -I"$p/include/physx" \
             port/physx/test/physx_smoke.cpp -o "$RUNNER_TEMP/smoke-plain" -L"$p/lib" \
             -lPhysXCharacterKinematic -lPhysXExtensions -lPhysX -lPhysXPvdSDK -lPhysXCooking -lPhysXCommon -lPhysXFoundation
-          "$RUNNER_TEMP/smoke-plain" | tail -2
+          "$RUNNER_TEMP/smoke-plain" > smoke.log || { cat smoke.log; exit 1; }
+          tail -2 smoke.log
 
       - uses: actions/upload-artifact@v4
         with:
