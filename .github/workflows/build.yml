@@ -34,11 +34,13 @@ jobs:
         uses: actions/checkout@v5
         with:
           filter: blob:none
+          # res/shaders wird gebraucht, weil der C++-Code ein paar .glsl-Dateien direkt einbindet
           sparse-checkout: |
             .github
             Launcher
             Hell2025/Hell2025/src
             Hell2025/Hell2025/vendor
+            Hell2025/Hell2025/res/shaders
 
       - name: Visual Studio finden
         run: |
