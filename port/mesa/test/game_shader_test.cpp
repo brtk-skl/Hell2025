@@ -137,6 +137,7 @@ static void PostCall(void*, const char* name, GLADapiproc, int, ...) {
 
 struct Use {
     GLuint buffer = 0;
+    GLuint words[2] = {};
     void Prepare() {
         glCreateBuffers(1, &buffer);
         glNamedBufferStorage(buffer, 1 << 20, nullptr, GL_DYNAMIC_STORAGE_BIT);
@@ -149,8 +150,8 @@ struct Use {
         const float white[4] = {1, 1, 1, 1}; // lavapipe crashes on bindless textures nobody wrote to
         glClearTexImage(texture, 0, GL_RGBA, GL_FLOAT, white);
         glMakeTextureHandleResidentARB(handle);
-        const GLuint words[2] = {(GLuint)handle, (GLuint)(handle >> 32)};
-        glClearNamedBufferData(buffer, GL_RG32UI, GL_RG_INTEGER, GL_UNSIGNED_INT, words);
+        words[0] = (GLuint)handle;
+        words[1] = (GLuint)(handle >> 32);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     }
 
@@ -185,6 +186,8 @@ struct Use {
     }
 
     void Run(GLuint program, const ProgramEntry& entry) {
+        // The program before may have written to it.
+        glClearNamedBufferData(buffer, GL_RG32UI, GL_RG_INTEGER, GL_UNSIGNED_INT, words);
         glUseProgram(program);
         GLint maxStorage = 0, maxUniform = 0;
         glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &maxStorage);

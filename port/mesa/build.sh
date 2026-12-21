@@ -4,6 +4,8 @@
 #
 #   port/mesa/build.sh <work folder> <output folder>
 #
+# Runs on Apple silicon and, as a cross build, on Intel Macs. The result is always arm64.
+#
 # Needs Homebrew: brew install bison llvm meson ninja pkgconf spirv-llvm-translator spirv-tools vulkan-loader
 set -euo pipefail
 
@@ -33,28 +35,65 @@ step "Python modules for the code generators"
 export PATH="$work/venv/bin:$brew/opt/bison/bin:$brew/opt/llvm/bin:$PATH"
 export PKG_CONFIG_PATH="$brew/opt/llvm/lib/pkgconfig:$brew/lib/pkgconfig"
 
+cross=()
+if [ "$(uname -m)" != arm64 ]; then
+    cat >"$work/arm64.ini" <<EOF
+[binaries]
+c = ['/usr/bin/clang', '-arch', 'arm64']
+cpp = ['/usr/bin/clang++', '-arch', 'arm64']
+objc = ['/usr/bin/clang', '-arch', 'arm64']
+objcpp = ['/usr/bin/clang++', '-arch', 'arm64']
+ar = '/usr/bin/ar'
+strip = '/usr/bin/strip'
+pkg-config = '$brew/bin/pkg-config'
+[properties]
+# Only the libraries of macOS itself, Homebrew's are for Intel here.
+pkg_config_libdir = '$(brew --repository)/Library/Homebrew/os/mac/pkgconfig/26'
+[host_machine]
+system = 'darwin'
+subsystem = 'macos'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+EOF
+    cross=(--cross-file "$work/arm64.ini")
+fi
+
 # KosmicKrisp's internal shaders need Mesa's OpenCL compiler, which links LLVM.
 # It is built on its own, so that the libraries for the game do not.
 step "Shader compiler for the build"
-if [ ! -x "$work/tools/bin/mesa_clc" ]; then
+if [ ! -x "$work/tools/bin/kk_clc" ]; then
     meson setup "$work/build-tools" "$work/mesa" --prefix="$work/tools" --buildtype=release \
-        -Dplatforms=macos -Dvulkan-drivers= -Dgallium-drivers= -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
+        -Dplatforms=macos -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
         -Degl=disabled -Dglx=disabled -Dllvm=enabled -Dshared-llvm=enabled -Dzstd=disabled \
-        -Dmesa-clc=enabled -Dinstall-mesa-clc=true >"$work/setup-tools.log" || { tail -50 "$work/setup-tools.log"; exit 1; }
-    ninja -C "$work/build-tools" install >"$work/build-tools.log" || { tail -80 "$work/build-tools.log"; exit 1; }
+        -Dmesa-clc=enabled -Dprecomp-compiler=enabled -Dvideo-codecs= >"$work/setup-tools.log" || { tail -50 "$work/setup-tools.log"; exit 1; }
+    tools=(src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/kosmickrisp/clc/kk_clc)
+    ninja -C "$work/build-tools" "${tools[@]}" >"$work/build-tools.log" || { tail -80 "$work/build-tools.log"; exit 1; }
+    mkdir -p "$work/tools/bin"
+    for tool in "${tools[@]}"; do cp "$work/build-tools/$tool" "$work/tools/bin/"; done
 fi
 export PATH="$work/tools/bin:$PATH"
 
 step "Mesa"
-meson setup "$work/build" "$work/mesa" --prefix="$work/install" --buildtype=release -Db_ndebug=true \
+meson setup "$work/build" "$work/mesa" ${cross[@]+"${cross[@]}"} --prefix="$work/install" --buildtype=release -Db_ndebug=true \
     -Dplatforms=macos -Degl-native-platform=surfaceless \
     -Dvulkan-drivers=kosmickrisp -Dgallium-drivers=zink \
     -Dopengl=true -Degl=enabled -Dgles1=disabled -Dgles2=disabled -Dglx=disabled -Dglvnd=disabled \
-    -Dllvm=disabled -Dmesa-clc=system -Dspirv-tools=disabled -Dzstd=disabled -Dvideo-codecs= \
+    -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system -Dspirv-tools=disabled -Dzstd=disabled -Dvideo-codecs= \
     -Dvulkan-loader-rpath=@loader_path >"$work/setup.log" || { tail -50 "$work/setup.log"; exit 1; }
 sed -n '/User defined/,$p;/^  EGL/,/^$/p' "$work/setup.log"
 ninja -C "$work/build" install >"$work/build.log" || { grep -A15 FAILED "$work/build.log" | head -100; exit 1; }
 grep -c 'warning:' "$work/build.log" || true
+
+step "Vulkan loader"
+loader="$brew/opt/vulkan-loader"
+if [ "$(uname -m)" != arm64 ]; then
+    brew fetch -q --bottle-tag=arm64_tahoe vulkan-loader
+    rm -rf "$work/loader" && mkdir "$work/loader"
+    tar -C "$work/loader" -xf "$(brew --cache --bottle-tag=arm64_tahoe vulkan-loader)"
+    loader=$(ls -d "$work"/loader/vulkan-loader/*)
+fi
+echo "$loader"
 
 step "Collect"
 lib="$out/Frameworks"
@@ -64,7 +103,7 @@ gallium=$(basename "$(ls "$work"/install/lib/libgallium-*.dylib)")
 cp -L "$work/install/lib/libEGL.dylib" "$lib/libEGL.dylib" # the name stock GLFW opens
 cp -L "$work/install/lib/$gallium" "$lib/"
 cp -L "$work/install/lib/libvulkan_kosmickrisp.dylib" "$lib/"
-cp -L "$brew/opt/vulkan-loader/lib/libvulkan.1.dylib" "$lib/"
+cp -L "$loader/lib/libvulkan.1.dylib" "$lib/"
 chmod u+w "$lib"/*.dylib
 cat >"$out/Resources/vulkan/icd.d/kosmickrisp_icd.json" <<'EOF'
 {
@@ -78,7 +117,7 @@ cat >"$out/Resources/vulkan/icd.d/kosmickrisp_icd.json" <<'EOF'
 EOF
 cp "$work/mesa/docs/license.rst" "$out/Resources/licenses/mesa/"
 cp -R "$work/mesa/licenses" "$out/Resources/licenses/mesa/" 2>/dev/null || true
-loader_license=$(ls "$brew"/opt/vulkan-loader/LICENSE* 2>/dev/null | head -1 || true)
+loader_license=$(ls "$loader"/LICENSE* 2>/dev/null | head -1 || true)
 [ -z "$loader_license" ] || cp "$loader_license" "$out/Resources/licenses/vulkan-loader-LICENSE.txt"
 cp "$here/LICENSES.md" "$out/Resources/licenses/README.md"
 
@@ -107,6 +146,7 @@ for file in "$lib"/*.dylib; do
 done
 
 step "Dependencies"
+for file in "$lib"/*.dylib; do [ "$(lipo -archs "$file")" = arm64 ] || { echo "error: $file is not arm64"; exit 1; }; done
 "$here/check_libs.sh" "$lib"
 du -sh "$out/Frameworks" "$out/Resources"
 ls -l "$lib"

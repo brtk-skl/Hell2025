@@ -7,13 +7,15 @@ on:
 permissions:
   contents: read
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
 jobs:
-  mesa:
-    runs-on: macos-26
+  # Cross build on an Intel runner: those are free when arm64 runners are not.
+  libs:
+    runs-on: macos-26-intel
     timeout-minutes: 90
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - &source
         uses: actions/checkout@v4
@@ -24,31 +26,15 @@ jobs:
           sparse-checkout: |
             /port/mesa/
             /Hell2025/Hell2025/vendor/glad/
-      - &game # the shaders as they are on the branch of the game port
-        uses: actions/checkout@v4
-        with:
-          ref: port/mac
-          path: game
-          fetch-depth: 1
-          filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /Hell2025/Hell2025/src/Unloved/Render/API/OpenGL/Create/
-            /Hell2025/Hell2025/res/shaders/
-      - name: Machine and Metal
-        run: |
-          sw_vers; uname -a; sysctl -n hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
-          xcodebuild -version; xcrun --show-sdk-version
-          system_profiler SPDisplaysDataType || true
-          clang -fobjc-arc -o "$RUNNER_TEMP/metal_probe" port/mesa/probe/metal_probe.m -framework Cocoa -framework Metal -framework QuartzCore
-          "$RUNNER_TEMP/metal_probe" || true
       - uses: actions/cache@v4
         id: cache
         with:
           path: out/mesa
           key: mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/LICENSES.md', 'port/mesa/patches/**') }}
       - name: Tools
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
+          sw_vers; xcodebuild -version; xcrun --show-sdk-version
           brew update >/dev/null 2>&1 || true
           brew install -q bison llvm meson ninja pkgconf spirv-llvm-translator spirv-tools vulkan-loader 2>&1 | tail -5
       - name: Build Mesa
@@ -69,6 +55,38 @@ jobs:
         with:
           name: GLPortTest-macos-arm64
           path: GLPortTest.tar.gz
+
+  test:
+    needs: libs
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27] # macOS 26 and macOS 27
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - *source
+      - &game # the shaders as they are on the branch of the game port
+        uses: actions/checkout@v4
+        with:
+          ref: port/mac
+          path: game
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Hell2025/Hell2025/src/Unloved/Render/API/OpenGL/Create/
+            /Hell2025/Hell2025/res/shaders/
+      - uses: actions/download-artifact@v4
+        with:
+          name: GLPortTest-macos-arm64
+      - name: Machine and Metal
+        run: |
+          mkdir -p out/app results; tar -C out/app -xzf GLPortTest.tar.gz
+          clang -fobjc-arc -o "$RUNNER_TEMP/metal_probe" port/mesa/probe/metal_probe.m -framework Cocoa -framework Metal -framework QuartzCore
+          { sw_vers; uname -a; sysctl -n hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
+            system_profiler SPDisplaysDataType || true
+            "$RUNNER_TEMP/metal_probe" || true; } 2>&1 | tee results/machine.txt
       - name: Test on KosmicKrisp, without Homebrew
         id: native
         continue-on-error: true
@@ -93,7 +111,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mesa-test-results
+          name: mesa-test-results-${{ matrix.runner }}
           path: |
             results
             ~/Library/Logs/DiagnosticReports
