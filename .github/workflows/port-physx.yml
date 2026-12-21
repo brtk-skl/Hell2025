@@ -1,0 +1,71 @@
+# Builds PhysX 5.3.1 for macOS arm64 and runs its smoke test. Runs only for the port/physx branch.
+name: Port PhysX (macOS)
+
+on:
+  push:
+    branches: [port/physx]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '26.0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            port/physx
+            Hell2025/Hell2025/vendor/physx/include
+
+      - name: Tools
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.logicalcpu
+          clang++ --version
+          cmake --version
+          command -v ninja || echo "no ninja, using make"
+
+      - name: Build and test (scalar vector code, the default)
+        run: port/physx/build-physx.sh --work "$RUNNER_TEMP/scalar" --prefix "$RUNNER_TEMP/physx"
+
+      - name: Check the libraries
+        run: |
+          cd "$RUNNER_TEMP/physx/lib"
+          for lib in *.a; do
+            echo "$lib: $(lipo -archs "$lib"), minos $(otool -l "$lib" | awk '/minos/ {print $2}' | sort -u | tr '\n' ' ')"
+          done
+
+      - name: Link without CMake, in the documented order
+        run: |
+          p=$RUNNER_TEMP/physx
+          clang++ -std=c++20 -O2 -DPX_PHYSX_STATIC_LIB -DDISABLE_CUDA_PHYSX -I"$p/include" -I"$p/include/physx" \
+            port/physx/test/physx_smoke.cpp -o "$RUNNER_TEMP/smoke-plain" -L"$p/lib" \
+            -lPhysXCharacterKinematic -lPhysXExtensions -lPhysX -lPhysXPvdSDK -lPhysXCooking -lPhysXCommon -lPhysXFoundation
+          "$RUNNER_TEMP/smoke-plain" | tail -2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: physx-5.3.1-macos-arm64
+          path: ${{ runner.temp }}/physx
+          if-no-files-found: error
+
+      # The two steps below only give information. They do not decide whether the build is good.
+      - name: Info - NEON variant
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: port/physx/build-physx.sh --neon --work "$RUNNER_TEMP/neon"
+
+      - name: Info - do the unpatched headers in the game's vendor folder compile here?
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          v=Hell2025/Hell2025/vendor/physx/include
+          clang++ -std=c++20 -fsyntax-only -DPX_PHYSX_STATIC_LIB -I"$v" -I"$v/physx" port/physx/test/physx_smoke.cpp
