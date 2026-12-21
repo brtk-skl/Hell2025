@@ -35,9 +35,9 @@ uniform int u_meshIndex;
 
 void main() {
 
-    vec4 baseColor = texture2D(baseColorTexture, TexCoord);
-    vec3 normalMap = texture2D(normalTexture, TexCoord).rgb;
-    vec3 rma = texture2D(rmaTexture, TexCoord).rgb;
+    vec4 baseColor = texture(baseColorTexture, TexCoord);
+    vec3 normalMap = texture(normalTexture, TexCoord).rgb;
+    vec3 rma = texture(rmaTexture, TexCoord).rgb;
 
     normalMap = mix(normalMap, vec3(0.5, 0.5, 1), 0.7);
 

@@ -13,6 +13,8 @@
 #include <Vulkan/vulkan.h>
 #else
 #include <GLFW/glfw3.h>
+#include <cstdlib>
+#include "platform/MesaMac.h"
 #endif
 #include <iostream>
 #include <string>
@@ -39,6 +41,7 @@ namespace Hell::BackEnd::GLFW {
 
     bool Init(API api, WindowedMode windowedMode) {
         #ifdef __APPLE__
+        if (!MesaMac::SetupEnvironment()) std::cout << "Bundled graphics driver not found\n"; // OpenGL 4.6 on Metal
         glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE); // Keep the working directory that contains res/
         #endif
         glfwInit();
@@ -50,6 +53,11 @@ namespace Hell::BackEnd::GLFW {
             glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
             glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, true); 
             glfwWindowHint(GLFW_SAMPLES, 0);
+            #ifdef __APPLE__
+            glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
+            #elif !defined(_WIN32)
+            if (std::getenv("HELL_EGL")) glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
+            #endif
         }
         else if (api == API::VULKAN) {
             glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);

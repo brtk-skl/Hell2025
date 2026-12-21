@@ -21,11 +21,11 @@ uniform bool u_flipNormalMapY;
 
 void main() {
     // Basecolor
-    vec4 baseColor = texture2D(baseColorTexture, TexCoord);
+    vec4 baseColor = texture(baseColorTexture, TexCoord);
     baseColor.rgb = pow(baseColor.rgb, vec3(2.2)); // Gamma correct it
         
     // World normal
-    vec3 normalMap = texture2D(normalTexture, TexCoord).rgb;
+    vec3 normalMap = texture(normalTexture, TexCoord).rgb;
     mat3 tbn = mat3(normalize(Tangent), normalize(BiTangent), normalize(Normal));
     normalMap.rgb = normalMap.rgb * 2.0 - 1.0;
     normalMap = normalize(normalMap);
@@ -35,7 +35,7 @@ void main() {
     vec3 normal = normalize(tbn * (normalMap));
     
     // Materials
-    vec3 rma = texture2D(rmaTexture, TexCoord).rgb;   
+    vec3 rma = texture(rmaTexture, TexCoord).rgb;   
     float roughness = rma.r;
     float metallic = rma.g;
     float ao = rma.b;
@@ -77,7 +77,7 @@ void main() {
     // Write it
     ColorOut = vec4(finalColor, 1.0);
 
-    //ColorOut.rgb = texture2D(normalTexture, TexCoord).rgb;
+    //ColorOut.rgb = texture(normalTexture, TexCoord).rgb;
 
     /*
     vec3 n = normalize(Normal);

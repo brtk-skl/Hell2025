@@ -118,11 +118,11 @@ vec3 refraction(vec3 normal) {
         vec2 jitter = vec2(cos(angle), sin(angle)) * thicknessSpread;
         vec2 refractedUV = (gl_FragCoord.xy / texSize.xy) + (viewNormal.xy * distortionStrength) + jitter;
     
-        float backgroundDepth = texture2D(u_SceneDepthTexture, refractedUV).r;
+        float backgroundDepth = texture(u_SceneDepthTexture, refractedUV).r;
         if (backgroundDepth < gl_FragCoord.z) {
-            accumulatedRefraction += texture2D(u_SceneColorTexture, gl_FragCoord.xy / texSize.xy).rgb;
+            accumulatedRefraction += texture(u_SceneColorTexture, gl_FragCoord.xy / texSize.xy).rgb;
         } else {
-            accumulatedRefraction += texture2D(u_SceneColorTexture, refractedUV).rgb;
+            accumulatedRefraction += texture(u_SceneColorTexture, refractedUV).rgb;
         }
     }
     vec3 refractionColor = accumulatedRefraction / float(samples);
@@ -152,7 +152,7 @@ vec3 refraction2(vec3 normal) {
     vec2 baseRefractUV = screenUV + (viewNormal.xy * distortionStrength);
     
     // Unrefracted color for depth fail
-    vec3 unrefractedColor = texture2D(u_SceneColorTexture, screenUV).rgb;
+    vec3 unrefractedColor = texture(u_SceneColorTexture, screenUV).rgb;
 
     // Precompute rotation
     float angleStep = 6.28318 / float(samples);
@@ -167,13 +167,13 @@ vec3 refraction2(vec3 normal) {
 
     for (int i = 0; i < samples; i++) {
         vec2 sampleUV = baseRefractUV + jitter;
-        float backgroundDepth = texture2D(u_SceneDepthTexture, sampleUV).r;
+        float backgroundDepth = texture(u_SceneDepthTexture, sampleUV).r;
         
         // Fallback if sample is behind
         if (backgroundDepth < gl_FragCoord.z) {
             accumulatedRefraction += unrefractedColor;
         } else {
-            accumulatedRefraction += texture2D(u_SceneColorTexture, sampleUV).rgb;
+            accumulatedRefraction += texture(u_SceneColorTexture, sampleUV).rgb;
         }
 
         // Rotate jitter
@@ -214,14 +214,14 @@ void main() {
     vec3 smokeInternalTint     = vec3(0.08); // Higher to fuck up your image even more
 
     // texture samples
-    vec3 materialbaseColor = texture2D(baseColorTexture, TexCoord).rgb;
-    vec3 materialNormal = texture2D(normalTexture, TexCoord).rgb;
-    vec3 materialRma = texture2D(rmaTexture, TexCoord).rgb;
+    vec3 materialbaseColor = texture(baseColorTexture, TexCoord).rgb;
+    vec3 materialNormal = texture(normalTexture, TexCoord).rgb;
+    vec3 materialRma = texture(rmaTexture, TexCoord).rgb;
 
     vec2 plasticUV = TexCoord * 1.5;
-    vec3 plasticBaseColor = texture2D(plasticBaseColorTexture, plasticUV).rgb;
-    vec3 plasticNormal = texture2D(plasticNormalTexture, plasticUV).rgb;
-    vec3 plasticRma = texture2D(plasticRmaTexture, plasticUV).rgb;
+    vec3 plasticBaseColor = texture(plasticBaseColorTexture, plasticUV).rgb;
+    vec3 plasticNormal = texture(plasticNormalTexture, plasticUV).rgb;
+    vec3 plasticRma = texture(plasticRmaTexture, plasticUV).rgb;
 
     vec3 baseColor = mix(materialbaseColor, plasticBaseColor, baseColorMask);
     vec3 rma = mix(materialRma, plasticRma, rmaMask);

@@ -139,7 +139,7 @@ void main() {
         rma = mix(rma, dirtRoadRma, roadMask);
     }
 
-    //vec3 normalMap = texture2D(normalTexture, TexCoord).rgb;
+    //vec3 normalMap = texture(normalTexture, TexCoord).rgb;
     normalMap.rgb = normalMap.rgb * 2.0 - 1.0;
     normalMap = normalize(normalMap);
     vec3 normal = normalize(tbn * (normalMap));

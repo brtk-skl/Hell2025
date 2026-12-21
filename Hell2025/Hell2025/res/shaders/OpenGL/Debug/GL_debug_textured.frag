@@ -22,10 +22,10 @@ uniform bool u_flipNormalMapY;
 
 void main() {
     //discard;
-    vec4 baseColor = texture2D(baseColorTexture, TexCoord);
-    vec3 normalMap = texture2D(normalTexture, TexCoord).rgb;
+    vec4 baseColor = texture(baseColorTexture, TexCoord);
+    vec3 normalMap = texture(normalTexture, TexCoord).rgb;
 
-    vec3 rma = texture2D(rmaTexture, TexCoord).rgb;
+    vec3 rma = texture(rmaTexture, TexCoord).rgb;
 
     mat3 tbn = mat3(normalize(Tangent), normalize(BiTangent), normalize(Normal));
     normalMap.rgb = normalMap.rgb * 2.0 - 1.0;

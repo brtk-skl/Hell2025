@@ -13,7 +13,6 @@
 #include "World/LegacyWorld.h"
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
-#include <execution>
 // remove me
 
 #include "Hell/ResourceManagement/ResourceManager.h"

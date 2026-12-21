@@ -85,6 +85,8 @@ endif()
 find_package(Threads REQUIRED)
 target_link_libraries(Hell2025 PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 if(APPLE)
+    # GLFW loads libEGL.dylib from the app bundle, see platform/MesaMac.h
+    set_target_properties(Hell2025 PROPERTIES BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
     target_link_libraries(Hell2025 PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
 endif()
 

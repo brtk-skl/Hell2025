@@ -16,7 +16,12 @@
 #include "Hell/Physics/Physics.h"
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
+#ifdef _WIN32
 #include <execution>
+#define HELL_EXECUTION_PAR std::execution::par,
+#else
+#define HELL_EXECUTION_PAR // Apple's libc++ has no parallel algorithms
+#endif
 #include "Hell/Input.h"
 namespace Input = Hell::Input;
 // remove me
@@ -253,7 +258,7 @@ namespace OpenGL::Renderer {
         float radiusSq = radius * radius;
 
         // Calculate density in parallel
-        std::for_each(std::execution::par, particles.begin(), particles.end(), [&](Particle& particle) {
+        std::for_each(HELL_EXECUTION_PAR particles.begin(), particles.end(), [&](Particle& particle) {
             if (particle.atRest) return;
 
             float currentDensity = 0.0f;
@@ -331,7 +336,7 @@ namespace OpenGL::Renderer {
 
         // Apply forces and movement in parallel
         // Apply forces and movement in parallel
-        std::for_each(std::execution::par, particles.begin(), particles.end(), [&](Particle& particle) {
+        std::for_each(HELL_EXECUTION_PAR particles.begin(), particles.end(), [&](Particle& particle) {
             if (particle.atRest) return;
 
             // Use a single accumulator and cache local variables to save register space

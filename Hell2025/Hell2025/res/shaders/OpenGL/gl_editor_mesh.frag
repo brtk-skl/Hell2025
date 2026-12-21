@@ -15,9 +15,9 @@ in vec3 BiTangent;
 in vec3 WorldPos;
 
 void main() {
-    vec4 baseColor = texture2D(baseColorTexture, TexCoord);
-    vec3 normalMap = texture2D(normalTexture, TexCoord).rgb;
-    vec3 rma = texture2D(rmaTexture, TexCoord).rgb;
+    vec4 baseColor = texture(baseColorTexture, TexCoord);
+    vec3 normalMap = texture(normalTexture, TexCoord).rgb;
+    vec3 rma = texture(rmaTexture, TexCoord).rgb;
     
     BaseColorOut = baseColor;
     RMAOut = vec4(rma, 1);
