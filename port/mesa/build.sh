@@ -6,7 +6,9 @@
 #
 # Runs on Apple silicon and, as a cross build, on Intel Macs. The result is always arm64.
 #
-# Needs Homebrew: brew install bison llvm meson ninja pkgconf spirv-llvm-translator spirv-tools vulkan-loader
+# Needs Homebrew: brew install bison meson ninja pkgconf vulkan-loader
+# and either the output of shaders.sh in $MESA_SHADERS or, to compile those here:
+# brew install llvm spirv-llvm-translator spirv-tools
 set -euo pipefail
 
 MESA_COMMIT=e6c6daaa32a3eeb90d2c17e0bf74ec19e53844ad # main, 27.0.0-devel, 2026-12-21
@@ -62,14 +64,34 @@ fi
 # KosmicKrisp's internal shaders need Mesa's OpenCL compiler, which links LLVM.
 # It is built on its own, so that the libraries for the game do not.
 step "Shader compiler for the build"
-if [ ! -x "$work/tools/bin/kk_clc" ]; then
+mkdir -p "$work/tools/bin"
+if [ -n "${MESA_SHADERS:-}" ]; then
+    # Stand-ins that hand out the finished files.
+    shaders=$(cd "$MESA_SHADERS" && pwd)
+    cat >"$work/tools/bin/mesa_clc" <<EOF
+#!/bin/bash
+while [ \$# -gt 0 ]; do
+    case "\$1" in
+        -o) cp "$shaders/\$(basename "\$2")" "\$2" || exit 1; output=\$2; shift 2 ;;
+        --depfile) echo "\$output:" >"\$2"; shift 2 ;;
+        --) break ;;
+        *) shift ;;
+    esac
+done
+EOF
+    cat >"$work/tools/bin/vtn_bindgen2" <<EOF
+#!/bin/bash
+for output in "\$2" "\$3"; do cp "$shaders/\$(basename "\$output")" "\$output" || exit 1; done
+EOF
+    cp "$work/tools/bin/vtn_bindgen2" "$work/tools/bin/kk_clc"
+    chmod +x "$work"/tools/bin/*
+elif [ ! -x "$work/tools/bin/kk_clc" ]; then
     meson setup "$work/build-tools" "$work/mesa" --prefix="$work/tools" --buildtype=release \
         -Dplatforms=macos -Dvulkan-drivers=kosmickrisp -Dgallium-drivers= -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
         -Degl=disabled -Dglx=disabled -Dllvm=enabled -Dshared-llvm=enabled -Dzstd=disabled \
         -Dmesa-clc=enabled -Dprecomp-compiler=enabled -Dvideo-codecs= >"$work/setup-tools.log" || { tail -50 "$work/setup-tools.log"; exit 1; }
     tools=(src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/kosmickrisp/clc/kk_clc)
     ninja -C "$work/build-tools" "${tools[@]}" >"$work/build-tools.log" || { tail -80 "$work/build-tools.log"; exit 1; }
-    mkdir -p "$work/tools/bin"
     for tool in "${tools[@]}"; do cp "$work/build-tools/$tool" "$work/tools/bin/"; done
 fi
 export PATH="$work/tools/bin:$PATH"

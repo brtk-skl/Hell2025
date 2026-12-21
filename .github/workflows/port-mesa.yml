@@ -12,10 +12,9 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1
 
 jobs:
-  # Cross build on an Intel runner: those are free when arm64 runners are not.
-  libs:
-    runs-on: macos-26-intel
-    timeout-minutes: 90
+  shaders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - &source
         uses: actions/checkout@v4
@@ -29,17 +28,51 @@ jobs:
       - uses: actions/cache@v4
         id: cache
         with:
+          path: out/shaders
+          key: shaders-${{ hashFiles('port/mesa/shaders.sh', 'port/mesa/build.sh', 'port/mesa/patches/**') }}
+      - name: Compile
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy bison flex glslang-tools libclang-18-dev libclang-cpp18-dev libclc-18 libclc-18-dev libdrm-dev libelf-dev \
+            libexpat1-dev libllvmspirvlib-18-dev libudev-dev llvm-18-dev clang-18 ninja-build pkg-config spirv-tools zlib1g-dev | tail -3
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q meson mako packaging pyyaml
+          export PATH="$RUNNER_TEMP/venv/bin:/usr/lib/llvm-18/bin:$PATH"
+          port/mesa/shaders.sh "$RUNNER_TEMP/mesa" out/shaders
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesa-shaders
+          path: out/shaders
+
+  # Cross build on an Intel runner: those are free when arm64 runners are not.
+  libs:
+    needs: shaders
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - *source
+      - uses: actions/download-artifact@v4
+        with:
+          name: mesa-shaders
+          path: out/shaders
+      - uses: actions/cache@v4
+        id: cache
+        with:
           path: out/mesa
-          key: mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/LICENSES.md', 'port/mesa/patches/**') }}
+          key: mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/shaders.sh', 'port/mesa/LICENSES.md', 'port/mesa/patches/**') }}
       - name: Tools
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sw_vers; xcodebuild -version; xcrun --show-sdk-version
-          brew update >/dev/null 2>&1 || true
-          brew install -q bison llvm meson ninja pkgconf spirv-llvm-translator spirv-tools vulkan-loader 2>&1 | tail -5
+          brew install -q bison 2>&1 | tail -5
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q meson
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          which bison flex ninja cmake pkg-config meson
       - name: Build Mesa
         if: steps.cache.outputs.cache-hit != 'true'
-        run: time port/mesa/build.sh "$RUNNER_TEMP/mesa" out/mesa
+        run: time MESA_SHADERS=out/shaders port/mesa/build.sh "$RUNNER_TEMP/mesa" out/mesa
       - run: tar -C out -czf mesa-macos-arm64.tar.gz mesa
       - uses: actions/upload-artifact@v4
         with:
