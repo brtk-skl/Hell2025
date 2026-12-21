@@ -1,0 +1,145 @@
+# Baut das Spiel + den Launcher auf einem Windows-Server von GitHub
+# und veroeffentlicht das Ergebnis als Release "build-<nummer>".
+# Der Launcher (Hell2025Launcher.exe) holt sich immer das neueste Release.
+name: Windows-Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Spiel + Launcher bauen
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_NO: ${{ github.run_number }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Code holen (ohne die 11 GB Assets)
+        uses: actions/checkout@v5
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            Launcher
+            Hell2025/Hell2025/src
+            Hell2025/Hell2025/vendor
+
+      - name: Visual Studio finden
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          "VS_PATH=$vs" | Out-File -Append $env:GITHUB_ENV
+          "MSBUILD=$msbuild" | Out-File -Append $env:GITHUB_ENV
+          Write-Host "Visual Studio: $vs"
+          Get-ChildItem "$vs\VC\Tools\MSVC" | ForEach-Object { Write-Host "MSVC: $($_.Name)" }
+
+      - name: Spiel kompilieren (Release x64)
+        run: |
+          & $env:MSBUILD Hell2025\Hell2025.sln /m /p:Configuration=Release /p:Platform=x64 /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "Kompilieren fehlgeschlagen (Fehler stehen oben im Log)" }
+
+      - name: Launcher kompilieren
+        run: |
+          $lv = git rev-parse HEAD:Launcher
+          $f = 'Launcher\BuildInfo.cs'
+          $src = Get-Content $f -Raw
+          $src = $src -replace 'LauncherVersion = "[^"]*"', "LauncherVersion = `"$lv`""
+          $src = $src -replace 'DefaultRepo = "[^"]*"', "DefaultRepo = `"$env:GITHUB_REPOSITORY`""
+          Set-Content $f $src -NoNewline
+          dotnet build Launcher\Hell2025Launcher.csproj -c Release -o out\launcher --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Launcher konnte nicht gebaut werden" }
+
+      - name: Paket schnueren
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $proj = 'Hell2025\Hell2025'
+          $game = 'dist\game'
+          New-Item -ItemType Directory -Force $game | Out-Null
+          Copy-Item "$proj\Build\Release\Hell2025.exe" $game
+          Copy-Item "$proj\vendor\DLLs\*.dll" $game
+          # Microsoft C++ Runtime mitliefern, damit nichts extra installiert werden muss
+          $crt = Get-ChildItem "$env:VS_PATH\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          Copy-Item "$($crt.FullName)\*.dll" $game
+          Write-Host "C++ Runtime aus: $($crt.FullName)"
+          # Welche DLLs braucht die exe? (nur zur Kontrolle im Log)
+          $dumpbin = Get-ChildItem "$env:VS_PATH\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          & $dumpbin.FullName /nologo /dependents "$game\Hell2025.exe"
+          Get-ChildItem $game | Format-Table Name, Length
+          Compress-Archive -Path "$game\*" -DestinationPath 'dist\Hell2025-win64.zip' -CompressionLevel Optimal
+          Copy-Item 'out\launcher\Hell2025Launcher.exe' 'dist\'
+
+      - name: Asset-Liste erstellen (manifest.json)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = git rev-parse HEAD
+          $tree = gh api "repos/$($env:GITHUB_REPOSITORY)/git/trees/$($sha)?recursive=1" | ConvertFrom-Json
+          if ($tree.truncated) { throw "Dateiliste von GitHub ist abgeschnitten" }
+          $root = 'Hell2025/Hell2025/'
+          # Quelldateien fuer Blender/Photoshop braucht das Spiel nicht
+          $exclude = @('res/blender/', 'res/photoshop/')
+          $files = foreach ($e in $tree.tree) {
+            if ($e.type -ne 'blob') { continue }
+            if (-not $e.path.StartsWith($root + 'res/')) { continue }
+            $rel = $e.path.Substring($root.Length)
+            $skip = $false
+            foreach ($x in $exclude) { if ($rel.StartsWith($x)) { $skip = $true } }
+            if ($skip) { continue }
+            [pscustomobject]@{ p = $rel; h = $e.sha; s = [int64]$e.size }
+          }
+          $total = ($files | Measure-Object -Property s -Sum).Sum
+          $manifest = [ordered]@{
+            format     = 1
+            repo       = $env:GITHUB_REPOSITORY
+            commit     = $sha
+            root       = $root
+            build      = [int]$env:BUILD_NO
+            launcher   = (git rev-parse HEAD:Launcher)
+            created    = (Get-Date).ToUniversalTime().ToString('o')
+            totalBytes = [int64]$total
+            files      = @($files)
+          }
+          $manifest | ConvertTo-Json -Depth 5 -Compress | Set-Content -Encoding utf8NoBOM 'dist\manifest.json'
+          Write-Host ("{0} Asset-Dateien, {1:N1} GB" -f $files.Count, ($total / 1GB))
+
+      - name: Release veroeffentlichen
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = git rev-parse HEAD
+          $tag = "build-$env:BUILD_NO"
+          $prev = gh release list --limit 1 --json tagName --jq '.[0].tagName'
+          $lines = @()
+          if ($prev) {
+            $prevSha = gh api "repos/$($env:GITHUB_REPOSITORY)/commits/$prev" --jq '.sha'
+            if ($prevSha -and $prevSha -ne $sha) {
+              $lines = gh api "repos/$($env:GITHUB_REPOSITORY)/compare/$($prevSha)...$($sha)" --jq '.commits | reverse | .[:40][] | "- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")"'
+            }
+          }
+          if (-not $lines) { $lines = gh api "repos/$($env:GITHUB_REPOSITORY)/commits/$sha" --jq '"- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")"' }
+          ($lines -join "`n") | Set-Content -Encoding utf8NoBOM notes.md
+          gh release create $tag dist\Hell2025-win64.zip dist\manifest.json dist\Hell2025Launcher.exe --target $sha --title "Build #$env:BUILD_NO" --notes-file notes.md
+          if ($LASTEXITCODE -ne 0) { throw "Release konnte nicht erstellt werden" }
+          "### Build #$env:BUILD_NO fertig" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Get-Content notes.md | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: Alte Builds aufraeumen (die letzten 10 bleiben)
+        run: |
+          $all = gh release list --limit 200 --json tagName,createdAt | ConvertFrom-Json
+          $old = $all | Where-Object { $_.tagName -like 'build-*' } | Sort-Object createdAt -Descending | Select-Object -Skip 10
+          foreach ($r in $old) { gh release delete $r.tagName --yes --cleanup-tag }

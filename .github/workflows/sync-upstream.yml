@@ -1,0 +1,32 @@
+# Holt einmal am Tag die neuen Commits vom Original (livinamuk/Hell2025)
+# und startet danach einen neuen Build. Bei Konflikten mit eigenen
+# Aenderungen schlaegt der Lauf fehl, dann muss man von Hand mergen.
+name: Original-Updates holen
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fork mit dem Original abgleichen
+        run: |
+          set -e
+          result=$(gh api -X POST "repos/${{ github.repository }}/merge-upstream" -f branch=main)
+          echo "$result"
+          type=$(echo "$result" | jq -r '.merge_type')
+          if [ "$type" != "none" ]; then
+            echo "Neue Commits vom Original uebernommen ($type), starte Build"
+            gh workflow run build.yml --repo "${{ github.repository }}" --ref main
+          else
+            echo "Nichts Neues beim Original"
+          fi
