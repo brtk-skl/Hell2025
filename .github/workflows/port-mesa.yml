@@ -1,0 +1,35 @@
+name: Port Mesa (macOS)
+
+on:
+  push:
+    branches: [port/mesa]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            port/mesa
+      - name: Machine
+        run: |
+          sw_vers; uname -a; sysctl -n hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
+          xcodebuild -version; xcrun --show-sdk-version; ls /Applications | grep -i xcode
+          system_profiler SPDisplaysDataType || true
+      - name: Metal
+        run: |
+          clang -fobjc-arc -o /tmp/metal_probe port/mesa/probe/metal_probe.m -framework Cocoa -framework Metal -framework QuartzCore
+          /tmp/metal_probe
+          xcrun metal --version || true
+      - name: Homebrew bottles
+        run: |
+          brew update >/dev/null 2>&1 || true
+          brew info --json=v2 llvm libclc spirv-llvm-translator spirv-tools glslang vulkan-loader molten-vk bison meson ninja glfw | \
+            python3 -c 'import json,sys; [print(f["name"], f["versions"]["stable"], [i["version"] for i in f["installed"]], sorted(f["bottle"].get("stable",{}).get("files",{}))) for f in json.load(sys.stdin)["formulae"]]'
