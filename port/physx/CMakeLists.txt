@@ -42,7 +42,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options(-ffp-exception-behavior=maytrap -Wno-unused-private-field -Wno-unused-local-typedef)
 else()
     add_compile_options(-fno-delete-null-pointer-checks -Wno-class-memaccess -Wno-array-bounds -Wno-stringop-overflow
-                        -Wno-uninitialized -Wno-maybe-uninitialized -Wno-nonnull-compare)
+                        -Wno-uninitialized -Wno-maybe-uninitialized -Wno-nonnull-compare -Wno-template-id-cdtor)
 endif()
 set(CMAKE_CXX_FLAGS_RELEASE "-O3")
 set(CMAKE_C_FLAGS_RELEASE "-O3")
