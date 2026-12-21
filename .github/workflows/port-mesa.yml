@@ -15,7 +15,8 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
-      - uses: actions/checkout@v4
+      - &source
+        uses: actions/checkout@v4
         with:
           fetch-depth: 1
           filter: blob:none
@@ -23,6 +24,15 @@ jobs:
           sparse-checkout: |
             /port/mesa/
             /Hell2025/Hell2025/vendor/glad/
+      - &game # the shaders as they are on the branch of the game port
+        uses: actions/checkout@v4
+        with:
+          ref: port/mac
+          path: game
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
             /Hell2025/Hell2025/src/Unloved/Render/API/OpenGL/Create/
             /Hell2025/Hell2025/res/shaders/
       - name: Machine and Metal
@@ -65,7 +75,7 @@ jobs:
         run: |
           sudo mv /opt/homebrew /opt/homebrew.off
           trap 'sudo mv /opt/homebrew.off /opt/homebrew' EXIT
-          port/mesa/test/run_tests.sh out/app/GLPortTest.app Hell2025/Hell2025 results
+          port/mesa/test/run_tests.sh out/app/GLPortTest.app game/Hell2025/Hell2025 results
       - name: Native version, without the override
         continue-on-error: true
         run: |
@@ -79,7 +89,7 @@ jobs:
           ls /opt/homebrew/share/vulkan/icd.d
           export VK_DRIVER_FILES=$(ls /opt/homebrew/share/vulkan/icd.d/lvp_icd*.json | head -1)
           export LIBGL_ALWAYS_SOFTWARE=true # Zink takes a CPU device only with this
-          TEST_NAME=lavapipe port/mesa/test/run_tests.sh out/app/GLPortTest.app Hell2025/Hell2025 results
+          TEST_NAME=lavapipe port/mesa/test/run_tests.sh out/app/GLPortTest.app game/Hell2025/Hell2025 results
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -92,3 +102,32 @@ jobs:
         run: |
           echo "KosmicKrisp: ${{ steps.native.outcome }}, lavapipe: ${{ steps.lavapipe.outcome }}"
           [ "${{ steps.native.outcome }}" = success ]
+
+  # Zink and the test programs on Linux with software Vulkan. Needs no macOS runner.
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *source
+      - *game
+      - uses: actions/cache@v4
+        with:
+          path: work/install
+          key: linux-mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/test/linux_test.sh', 'port/mesa/patches/**') }}
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy bison flex glslang-tools libclang-dev libdrm-dev libelf-dev libexpat1-dev libglfw3-dev \
+            libvulkan-dev libx11-xcb-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-glx0-dev libxcb-keysyms1-dev libxcb-present-dev \
+            libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxext-dev libxfixes-dev libxrandr-dev \
+            libxshmfence-dev libxxf86vm-dev llvm-dev ninja-build pkg-config xvfb | tail -3
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q meson mako packaging pyyaml
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Build and test
+        run: port/mesa/test/linux_test.sh work Hell2025/Hell2025/vendor/glad game/Hell2025/Hell2025 results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mesa-test-results-linux
+          path: results

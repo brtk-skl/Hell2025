@@ -14,8 +14,16 @@ run() { # <seconds> <log name> <command...>
     return $code
 }
 failed=0
-( sleep "${SHOT_AFTER:-25}"; screencapture -x "$results/$name-screen.png" ) &
-run 300 features "$app/Contents/MacOS/gl_port_test" --screenshot "$results/$name-window.png" --hold 30 || failed=1
-run 900 shaders "$app/Contents/MacOS/game_shader_test" "$game/src/Unloved/Render/API/OpenGL/Create/GL_create_shaders.cpp" "$game/res/shaders/OpenGL" || failed=1
+[ "$(uname)" != Darwin ] || ( sleep "${SHOT_AFTER:-25}"; screencapture -x "$results/$name-screen.png" ) &
+run 300 features "$app/Contents/MacOS/gl_port_test" --screenshot "$results/$name-window.png" --hold "${HOLD:-30}" || failed=1
+# A crash ends only the program that caused it: the next run starts after it.
+from=0
+for part in 1 2 3 4 5 6 7 8; do
+    run 900 "shaders-$part" "$app/Contents/MacOS/game_shader_test" "$game/src/Unloved/Render/API/OpenGL/Create/GL_create_shaders.cpp" "$game/res/shaders/OpenGL" --from "$from"
+    code=$?
+    [ $code = 0 ] || failed=1
+    [ $code -gt 100 ] || break
+    from=$(awk '$1 ~ /^[0-9]+$/ && $2 !~ /^programs/ { last = $1 + 1 } END { print last + 0 }' "$results/$name-shaders-$part.txt")
+done
 wait
 exit $failed

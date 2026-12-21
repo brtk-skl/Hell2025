@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: brtk-skl <366752616+brtk-skl@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:45:00 +0000
+Subject: [PATCH 14/14] zink: Index the push constant struct with a constant
+
+If a shader reads gl_BaseVertex and also uses 0.0, both share one constant,
+and Zink may give it the type float. The access chain into the push constants
+then got an OpBitcast as member index, which is invalid SPIR-V. The Vulkan
+driver rejected the shader and nothing was drawn.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+diff --git a/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c b/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
+--- a/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
++++ b/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
+@@ -2635,10 +2635,18 @@
+                                                    SpvStorageClassPushConstant,
+                                                    load_type);
+ 
+-   nir_alu_type atype;
+-   SpvId member = get_src(ctx, &intr->src[0], &atype);
+-   if (atype == nir_type_float)
+-      member = bitcast_to_uvec(ctx, member, nir_src_bit_size(intr->src[0]), 1);
++   SpvId member;
++   if (nir_src_is_const(intr->src[0])) {
++      /* The index of a struct member has to be an OpConstant. The constant of
++       * the source can have another type, which would need an OpBitcast.
++       */
++      member = emit_uint_const(ctx, 32, nir_src_as_uint(intr->src[0]));
++   } else {
++      nir_alu_type atype;
++      member = get_src(ctx, &intr->src[0], &atype);
++      if (atype == nir_type_float)
++         member = bitcast_to_uvec(ctx, member, nir_src_bit_size(intr->src[0]), 1);
++   }
+    /* reuse the offset from ZINK_PUSH_CONST_OFFSET */
+    SpvId offset = emit_uint_const(ctx, 32, nir_intrinsic_component(intr));
+    /* OpAccessChain takes an array of indices that drill into a hierarchy based on the type:
+-- 
+2.47.3
+

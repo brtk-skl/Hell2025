@@ -1,7 +1,7 @@
 // Compiles, links and uses once every OpenGL program the game loads.
 // The list of programs is read from the game's own GL_create_shaders.cpp.
 //
-//   game_shader_test <GL_create_shaders.cpp> <res/shaders/OpenGL> [--only NAME] [--no-draw]
+//   game_shader_test <GL_create_shaders.cpp> <res/shaders/OpenGL> [--only NAME] [--no-draw] [--from NUMBER]
 //
 // Every program is used with zeroed buffers and no textures: this builds the
 // pipelines in the driver, it does not check what the shaders draw. Exits with
@@ -140,7 +140,17 @@ struct Use {
     void Prepare() {
         glCreateBuffers(1, &buffer);
         glNamedBufferStorage(buffer, 1 << 20, nullptr, GL_DYNAMIC_STORAGE_BIT);
-        glClearNamedBufferData(buffer, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+        // The buffer is bound everywhere, so every texture handle in it has to be valid. Zink's handles
+        // are small numbers, and all other values get small as well.
+        GLuint texture = 0;
+        glCreateTextures(GL_TEXTURE_2D, 1, &texture);
+        glTextureStorage2D(texture, 1, GL_RGBA8, 4, 4);
+        const GLuint64 handle = glGetTextureHandleARB(texture);
+        const float white[4] = {1, 1, 1, 1}; // lavapipe crashes on bindless textures nobody wrote to
+        glClearTexImage(texture, 0, GL_RGBA, GL_FLOAT, white);
+        glMakeTextureHandleResidentARB(handle);
+        const GLuint words[2] = {(GLuint)handle, (GLuint)(handle >> 32)};
+        glClearNamedBufferData(buffer, GL_RG32UI, GL_RG_INTEGER, GL_UNSIGNED_INT, words);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     }
 
@@ -240,14 +250,16 @@ struct Use {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: game_shader_test <GL_create_shaders.cpp> <res/shaders/OpenGL> [--only NAME] [--no-draw]\n");
+        fprintf(stderr, "usage: game_shader_test <GL_create_shaders.cpp> <res/shaders/OpenGL> [--only NAME] [--no-draw] [--from NUMBER]\n");
         return 100;
     }
     string only;
     bool use = true;
+    int from = 0;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--only") && i + 1 < argc) only = argv[++i];
         else if (!strcmp(argv[i], "--no-draw")) use = false;
+        else if (!strcmp(argv[i], "--from") && i + 1 < argc) from = atoi(argv[++i]); // goes on after a crash
     }
     const fs::path root = fs::absolute(argv[2]);
     const vector<ProgramEntry> programs = ReadPrograms(argv[1]);
@@ -276,9 +288,10 @@ int main(int argc, char** argv) {
     int failed = 0, done = 0;
     double total = 0;
     using Clock = std::chrono::steady_clock;
-    for (const ProgramEntry& entry : programs) {
+    for (int number = from; number < (int)programs.size(); number++) {
+        const ProgramEntry& entry = programs[number];
         if (!only.empty() && entry.name != only) continue;
-        printf("%-34s ", (entry.folder.empty() ? entry.name : entry.folder + "/" + entry.name).c_str());
+        printf("%3d %-34s ", number, (entry.folder.empty() ? entry.name : entry.folder + "/" + entry.name).c_str());
         fflush(stdout);
         const auto start = Clock::now();
         const GLuint program = glCreateProgram();
