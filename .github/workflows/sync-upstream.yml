@@ -21,7 +21,11 @@ jobs:
       - name: Fork mit dem Original abgleichen
         run: |
           set -e
-          result=$(gh api -X POST "repos/${{ github.repository }}/merge-upstream" -f branch=main)
+          result=$(gh api -X POST "repos/${{ github.repository }}/merge-upstream" -f branch=main) || {
+            echo "$result"
+            echo "::error::Abgleich fehlgeschlagen. 409 = Konflikt mit eigenen Aenderungen, 422 = meist eine Workflow-Datei im Original. Bitte von Hand mergen."
+            exit 1
+          }
           echo "$result"
           type=$(echo "$result" | jq -r '.merge_type')
           if [ "$type" != "none" ]; then

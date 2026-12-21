@@ -9,6 +9,7 @@ namespace HellLauncher.Core
         [DataMember(Name = "name")] public string Name;
         [DataMember(Name = "size")] public long Size;
         [DataMember(Name = "browser_download_url")] public string Url;
+        [DataMember(Name = "digest")] public string Digest; // "sha256:..."
     }
 
     [DataContract]
@@ -80,6 +81,7 @@ namespace HellLauncher.Core
         [DataMember] public string GameTag;
         [DataMember] public string InstalledAt;
         [DataMember] public string Notes;
+        [DataMember] public bool Incomplete; // Update angefangen, aber nicht fertig
         [DataMember] public Dictionary<string, string> Files;
 
         public bool IsInstalled { get { return !string.IsNullOrEmpty(Tag); } }
@@ -106,6 +108,7 @@ namespace HellLauncher.Core
         public long BytesDone;
         public long BytesTotal;
         public double BytesPerSecond;
+        public int PausedSeconds; // GitHub bremst, so lange wird noch gewartet
     }
 
     public sealed class LauncherException : System.Exception

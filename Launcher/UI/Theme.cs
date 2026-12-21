@@ -16,6 +16,19 @@ namespace HellLauncher.UI
         public static readonly Color Green = Color.FromArgb(70, 190, 100);
         public static readonly Color Red = Color.FromArgb(240, 80, 80);
 
+        // Pixelwerte auf die Windows-Skalierung (125 %, 150 % ...) umrechnen
+        static readonly float Scale = GetScale();
+
+        static float GetScale()
+        {
+            using (var g = Graphics.FromHwnd(System.IntPtr.Zero)) return g.DpiX / 96f;
+        }
+
+        public static int Px(int v)
+        {
+            return (int)System.Math.Round(v * Scale);
+        }
+
         public static Font Font(float size, FontStyle style = FontStyle.Regular)
         {
             return new Font("Segoe UI", size, style, GraphicsUnit.Point);
@@ -110,10 +123,10 @@ namespace HellLauncher.UI
         {
             base.OnLayout(e);
             if (caption == null) return;
-            int w = Width - 32;
-            caption.SetBounds(16, 12, w, 18);
-            value.SetBounds(16, 32, w, 32);
-            detail.SetBounds(16, 66, w, 20);
+            int x = Theme.Px(16), w = Width - 2 * x;
+            caption.SetBounds(x, Theme.Px(12), w, Theme.Px(18));
+            value.SetBounds(x, Theme.Px(32), w, Theme.Px(32));
+            detail.SetBounds(x, Theme.Px(66), w, Theme.Px(20));
         }
 
         protected override void OnPaint(PaintEventArgs e)

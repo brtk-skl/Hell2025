@@ -1,6 +1,8 @@
+using System;
 using System.IO;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Threading;
 
 namespace HellLauncher.Core
 {
@@ -45,8 +47,20 @@ namespace HellLauncher.Core
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, Write(value), new UTF8Encoding(false));
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(tmp, path);
+            for (int i = 0; ; i++)
+            {
+                try
+                {
+                    // Replace statt Delete+Move: es gibt nie einen Moment ohne gueltige Datei
+                    if (File.Exists(path)) File.Replace(tmp, path, null);
+                    else File.Move(tmp, path);
+                    return;
+                }
+                catch (Exception ex) when (i < 8 && (ex is IOException || ex is UnauthorizedAccessException))
+                {
+                    Thread.Sleep(100); // z. B. Virenscanner haelt die Datei kurz fest
+                }
+            }
         }
     }
 }

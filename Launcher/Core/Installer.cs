@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -28,6 +29,17 @@ namespace HellLauncher.Core
         public readonly string InstallDir;
         public int Parallel = 6;
         public Func<ManifestFile, bool> Filter; // nur fuer Tests
+        public string RawBase = "https://raw.githubusercontent.com/";
+
+        // Vom Nutzer im Spiel/Editor geaenderte Dateien, die ein Update ersetzt hat, liegen als Kopie hier
+        public int BackupCount;
+        public string BackupDir;
+        long pauseUntilTicks; // gemeinsame Pause aller Downloads, wenn GitHub bremst
+
+        // Hier speichern Editor und Debug-Menues des Spiels
+        static readonly Regex UserEditable = new Regex("^res/(maps|houses|config|ragdolls|bone_masks)/", RegexOptions.IgnoreCase);
+        // Diese Dateien erzeugt das Spiel selbst neu, ihr Inhalt weicht also regulaer ab
+        static readonly Regex RebuiltByGame = new Regex("\\.(model|skinnedmodel|bvh)$", RegexOptions.IgnoreCase);
 
         public Installer(string installDir)
         {
@@ -64,8 +76,12 @@ namespace HellLauncher.Core
             public long BinaryBytes;
         }
 
-        public Plan ComputePlan(GhRelease release, Manifest manifest, InstallState state, bool verify)
+        public Plan ComputePlan(GhRelease release, Manifest manifest, InstallState state, bool verify,
+                                IProgress<ProgressInfo> progress = null, CancellationToken ct = default(CancellationToken))
         {
+            var sw = Stopwatch.StartNew();
+            long checkedBytes = 0, lastReport = -1000;
+            int checkedFiles = 0;
             var plan = new Plan();
             var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var f in manifest.Files)
@@ -78,7 +94,18 @@ namespace HellLauncher.Core
                 {
                     var fi = new FileInfo(LocalPath(f.Path));
                     if (!fi.Exists) ok = false;
-                    else if (verify && fi.Length != f.Size) ok = false;
+                    else if (verify && !RebuiltByGame.IsMatch(f.Path) && !UserEditable.IsMatch(f.Path))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        ok = fi.Length == f.Size && GitBlobHash(fi.FullName) == f.Hash;
+                    }
+                }
+                checkedFiles++;
+                checkedBytes += f.Size;
+                if (verify && sw.ElapsedMilliseconds - lastReport > 300)
+                {
+                    lastReport = sw.ElapsedMilliseconds;
+                    Report(progress, "Pruefen", checkedFiles, manifest.Files.Count, checkedBytes, manifest.TotalBytes, sw);
                 }
                 if (!ok)
                 {
@@ -108,16 +135,25 @@ namespace HellLauncher.Core
         {
             Directory.CreateDirectory(InstallDir);
             var state = LoadState();
-            var plan = ComputePlan(release, manifest, state, verify);
+            var plan = ComputePlan(release, manifest, state, verify, progress, ct);
 
             long needed = plan.DownloadBytes + plan.BinaryBytes * 3 + 512L * 1024 * 1024;
             long free = FreeSpace();
             if (free < needed)
                 throw new LauncherException(string.Format("Zu wenig Speicherplatz: {0} frei, {1} benoetigt.", Format.Bytes(free), Format.Bytes(needed)));
 
+            BackupCount = 0;
+            BackupDir = Path.Combine(MetaDir, "backup", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            if (plan.Download.Count > 0 || plan.Delete.Count > 0 || plan.NeedBinaries)
+            {
+                state.Incomplete = true;
+                SaveState(state);
+            }
+
             // Dateien, die es im neuen Build nicht mehr gibt
             foreach (var p in plan.Delete)
             {
+                BackupIfEdited(p, state.Files[p]);
                 try { var lp = LocalPath(p); if (File.Exists(lp)) File.Delete(lp); } catch { }
                 state.Files.Remove(p);
             }
@@ -138,6 +174,7 @@ namespace HellLauncher.Core
             state.Commit = manifest.Commit;
             state.Notes = release.Body;
             state.InstalledAt = DateTime.Now.ToString("o");
+            state.Incomplete = false;
             SaveState(state);
         }
 
@@ -159,9 +196,11 @@ namespace HellLauncher.Core
                     while (queue.TryDequeue(out f))
                     {
                         ct.ThrowIfCancellationRequested();
+                        string known;
+                        lock (gate) state.Files.TryGetValue(f.Path, out known);
                         try
                         {
-                            await DownloadAssetAsync(manifest, f, n => Interlocked.Add(ref bytesDone, n), ct).ConfigureAwait(false);
+                            await DownloadAssetAsync(manifest, f, known, n => Interlocked.Add(ref bytesDone, n), ct).ConfigureAwait(false);
                         }
                         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
                         {
@@ -207,7 +246,7 @@ namespace HellLauncher.Core
             }
         }
 
-        static void Report(IProgress<ProgressInfo> progress, string phase, int filesDone, int filesTotal, long bytesDone, long bytesTotal, Stopwatch sw)
+        void Report(IProgress<ProgressInfo> progress, string phase, int filesDone, int filesTotal, long bytesDone, long bytesTotal, Stopwatch sw)
         {
             if (progress == null) return;
             double secs = Math.Max(0.5, sw.Elapsed.TotalSeconds);
@@ -218,7 +257,8 @@ namespace HellLauncher.Core
                 FilesTotal = filesTotal,
                 BytesDone = bytesDone,
                 BytesTotal = bytesTotal,
-                BytesPerSecond = bytesDone / secs
+                BytesPerSecond = bytesDone / secs,
+                PausedSeconds = (int)Math.Max(0, (Interlocked.Read(ref pauseUntilTicks) - DateTime.UtcNow.Ticks) / TimeSpan.TicksPerSecond)
             });
         }
 
@@ -226,7 +266,7 @@ namespace HellLauncher.Core
         {
             var full = (m.Root ?? "") + relPath;
             var parts = full.Split('/').Select(Uri.EscapeDataString);
-            return "https://raw.githubusercontent.com/" + m.Repo + "/" + m.Commit + "/" + string.Join("/", parts);
+            return RawBase + m.Repo + "/" + m.Commit + "/" + string.Join("/", parts);
         }
 
         public string LocalPath(string relPath)
@@ -238,30 +278,91 @@ namespace HellLauncher.Core
             return p;
         }
 
-        async Task DownloadAssetAsync(Manifest m, ManifestFile f, Action<long> onBytes, CancellationToken ct)
+        // Kopie anlegen, bevor eine vom Nutzer geaenderte Map/Config ersetzt oder geloescht wird
+        void BackupIfEdited(string relPath, string knownHash)
+        {
+            var p = LocalPath(relPath);
+            if (!UserEditable.IsMatch(relPath) || !File.Exists(p) || GitBlobHash(p) == knownHash) return;
+            var b = Path.Combine(BackupDir, relPath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(b));
+            File.Copy(p, b, true);
+            Interlocked.Increment(ref BackupCount);
+        }
+
+        // Antwort-Kopf holen, hoechstens 60 s lang
+        static async Task<HttpResponseMessage> GetHeadersAsync(string url, CancellationToken ct)
+        {
+            using (var t = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                t.CancelAfter(60000);
+                return await GitHub.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, t.Token).ConfigureAwait(false);
+            }
+        }
+
+        // Im .NET Framework bricht ReadAsync ein haengendes Lesen weder per Token noch per Timeout ab.
+        // Deshalb schliessen wir die Verbindung selbst: bei Abbruch oder wenn 60 s lang nichts kommt.
+        static async Task<int> ReadAsync(HttpResponseMessage resp, Stream src, byte[] buf, CancellationToken ct)
+        {
+            using (var t = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                t.CancelAfter(60000);
+                using (t.Token.Register(resp.Dispose))
+                {
+                    try
+                    {
+                        return await src.ReadAsync(buf, 0, buf.Length).ConfigureAwait(false);
+                    }
+                    catch (Exception) when (t.IsCancellationRequested)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        throw new IOException("Verbindung haengt");
+                    }
+                }
+            }
+        }
+
+        async Task DownloadAssetAsync(Manifest m, ManifestFile f, string knownHash, Action<long> onBytes, CancellationToken ct)
         {
             var url = RawUrl(m, f.Path);
             var dest = LocalPath(f.Path);
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
             var tmp = dest + ".part";
             const int maxAttempts = 8;
+            var throttled = TimeSpan.Zero;
+
+            // Liegt die richtige Datei schon da (z. B. state.json verloren), nichts laden
+            if (File.Exists(dest) && new FileInfo(dest).Length == f.Size && GitBlobHash(dest) == f.Hash)
+            {
+                onBytes(f.Size);
+                return;
+            }
 
             for (int attempt = 1; ; attempt++)
             {
                 long added = 0;
-                TimeSpan? wait = null;
+                while (DateTime.UtcNow.Ticks < Interlocked.Read(ref pauseUntilTicks))
+                    await Task.Delay(500, ct).ConfigureAwait(false);
                 try
                 {
-                    using (var resp = await GitHub.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                    using (var resp = await GetHeadersAsync(url, ct).ConfigureAwait(false))
                     {
                         int code = (int)resp.StatusCode;
-                        if (code == 429 || code == 403 || code >= 500)
+                        if (code == 429 || code == 403)
                         {
-                            wait = resp.Headers.RetryAfter != null && resp.Headers.RetryAfter.Delta.HasValue
-                                ? resp.Headers.RetryAfter.Delta.Value
-                                : TimeSpan.FromSeconds(code == 429 || code == 403 ? 30 : 5);
-                            throw new IOException("Server antwortet " + code);
+                            // GitHub bremst: alle Downloads warten gemeinsam, das zaehlt nicht als Fehlversuch
+                            var ra = resp.Headers.RetryAfter;
+                            var wait = ra != null && ra.Delta.HasValue ? ra.Delta.Value
+                                     : ra != null && ra.Date.HasValue ? ra.Date.Value - DateTimeOffset.UtcNow
+                                     : TimeSpan.FromSeconds(60);
+                            if (wait < TimeSpan.FromSeconds(5)) wait = TimeSpan.FromSeconds(5);
+                            throttled += wait;
+                            if (throttled > TimeSpan.FromMinutes(75))
+                                throw new LauncherException("GitHub bremst die Downloads gerade zu stark. Bitte spaeter weitermachen, es geht an derselben Stelle weiter.");
+                            Interlocked.Exchange(ref pauseUntilTicks, (DateTime.UtcNow + wait).Ticks);
+                            attempt--;
+                            continue;
                         }
+                        if (code >= 500) throw new IOException("Server antwortet " + code);
                         resp.EnsureSuccessStatusCode();
 
                         using (var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
@@ -274,7 +375,7 @@ namespace HellLauncher.Core
                             var buf = new byte[1 << 16];
                             long total = 0;
                             int n;
-                            while ((n = await src.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false)) > 0)
+                            while ((n = await ReadAsync(resp, src, buf, ct).ConfigureAwait(false)) > 0)
                             {
                                 sha.TransformBlock(buf, 0, n, null, 0);
                                 await dst.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
@@ -290,6 +391,7 @@ namespace HellLauncher.Core
                                 throw new IOException("Pruefsumme stimmt nicht");
                         }
                     }
+                    BackupIfEdited(f.Path, knownHash);
                     ReplaceFile(tmp, dest);
                     return;
                 }
@@ -299,12 +401,11 @@ namespace HellLauncher.Core
                     TryDelete(tmp);
                     throw;
                 }
-                catch (Exception) when (attempt < maxAttempts)
+                catch (Exception ex) when (attempt < maxAttempts && !(ex is LauncherException))
                 {
                     onBytes(-added);
                     TryDelete(tmp);
-                    var delay = wait ?? TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, attempt)));
-                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, attempt))), ct).ConfigureAwait(false);
                 }
             }
         }
@@ -320,7 +421,7 @@ namespace HellLauncher.Core
             var tick = new Timer(_ => Report(progress, "Spieldateien", 0, 1, Interlocked.Read(ref done), asset.Size, sw), null, 0, 300);
             try
             {
-                await DownloadPlainAsync(asset.Url, zipPath, asset.Size, n => Interlocked.Add(ref done, n), ct).ConfigureAwait(false);
+                await DownloadPlainAsync(asset, zipPath, n => Interlocked.Add(ref done, n), ct).ConfigureAwait(false);
             }
             finally
             {
@@ -348,7 +449,8 @@ namespace HellLauncher.Core
             TryDelete(zipPath);
         }
 
-        public static async Task DownloadPlainAsync(string url, string dest, long expectedSize, Action<long> onBytes, CancellationToken ct)
+        // Release-Datei laden und Groesse + SHA-256 (liefert GitHub mit) pruefen
+        public static async Task DownloadPlainAsync(GhAsset asset, string dest, Action<long> onBytes, CancellationToken ct)
         {
             var tmp = dest + ".part";
             for (int attempt = 1; ; attempt++)
@@ -356,23 +458,29 @@ namespace HellLauncher.Core
                 long added = 0;
                 try
                 {
-                    using (var resp = await GitHub.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                    using (var resp = await GetHeadersAsync(asset.Url, ct).ConfigureAwait(false))
                     {
                         resp.EnsureSuccessStatusCode();
                         using (var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
                         using (var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
+                        using (var sha = SHA256.Create())
                         {
                             var buf = new byte[1 << 16];
                             int n;
-                            while ((n = await src.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false)) > 0)
+                            while ((n = await ReadAsync(resp, src, buf, ct).ConfigureAwait(false)) > 0)
                             {
+                                sha.TransformBlock(buf, 0, n, null, 0);
                                 await dst.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
                                 added += n;
                                 if (onBytes != null) onBytes(n);
                             }
+                            sha.TransformFinalBlock(new byte[0], 0, 0);
+                            if (!string.IsNullOrEmpty(asset.Digest) && asset.Digest.StartsWith("sha256:") &&
+                                !string.Equals(asset.Digest.Substring(7), ToHex(sha.Hash), StringComparison.OrdinalIgnoreCase))
+                                throw new IOException("Pruefsumme stimmt nicht");
                         }
                     }
-                    if (expectedSize > 0 && new FileInfo(tmp).Length != expectedSize)
+                    if (asset.Size > 0 && new FileInfo(tmp).Length != asset.Size)
                         throw new IOException("Download unvollstaendig");
                     ReplaceFile(tmp, dest);
                     return;

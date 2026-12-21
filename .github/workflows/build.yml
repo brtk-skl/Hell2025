@@ -52,7 +52,23 @@ jobs:
           Write-Host "Visual Studio: $vs"
           Get-ChildItem "$vs\VC\Tools\MSVC" | ForEach-Object { Write-Host "MSVC: $($_.Name)" }
 
+      # Hat sich am Spiel-Code nichts geaendert (z. B. nur am Launcher), wird die fertige exe wiederverwendet
+      - name: Schluessel fuer fertige exe
+        id: key
+        run: |
+          $t = git rev-parse HEAD:Hell2025/Hell2025/src HEAD:Hell2025/Hell2025/vendor HEAD:Hell2025/Hell2025/res/shaders HEAD:Hell2025/Hell2025/Hell2025.vcxproj HEAD:Hell2025/Hell2025.sln
+          $v = (Get-ChildItem "$env:VS_PATH\VC\Tools\MSVC" | Sort-Object Name | Select-Object -Last 1).Name
+          "key=exe-$v-$($t -join '-')" | Out-File -Append $env:GITHUB_OUTPUT
+
+      - name: Fertige exe aus dem Cache
+        id: exe
+        uses: actions/cache@v6
+        with:
+          path: Hell2025/Hell2025/Build/Release/Hell2025.exe
+          key: ${{ steps.key.outputs.key }}
+
       - name: Spiel kompilieren (Release x64)
+        if: steps.exe.outputs.cache-hit != 'true'
         run: |
           & $env:MSBUILD Hell2025\Hell2025.sln /m /p:Configuration=Release /p:Platform=x64 /nologo /v:minimal
           if ($LASTEXITCODE -ne 0) { throw "Kompilieren fehlgeschlagen (Fehler stehen oben im Log)" }
@@ -67,6 +83,19 @@ jobs:
           Set-Content $f $src -NoNewline
           dotnet build Launcher\Hell2025Launcher.csproj -c Release -o out\launcher --nologo
           if ($LASTEXITCODE -ne 0) { throw "Launcher konnte nicht gebaut werden" }
+
+      - name: Launcher-Starttest
+        run: |
+          # Kopie starten: der Launcher muss 15 s leben und sein Fenster zeigen, sonst kein Release
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\smoke" | Out-Null
+          Copy-Item out\launcher\Hell2025Launcher.exe "$env:RUNNER_TEMP\smoke\"
+          $p = Start-Process "$env:RUNNER_TEMP\smoke\Hell2025Launcher.exe" -ArgumentList '--no-self-update' -PassThru
+          Start-Sleep 15
+          $p.Refresh()
+          if ($p.HasExited) { throw "Launcher ist abgestuerzt (Code $($p.ExitCode))" }
+          Write-Host "Fenstertitel: '$($p.MainWindowTitle)'"
+          if ($p.MainWindowTitle -ne 'Hell 2025 Launcher') { throw "Launcher zeigt nicht sein Hauptfenster" }
+          Stop-Process -Id $p.Id
 
       - name: Paket schnueren
         run: |
@@ -125,10 +154,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sha = git rev-parse HEAD
           $tag = "build-$env:BUILD_NO"
-          $prev = gh release list --limit 1 --json tagName --jq '.[0].tagName'
+          $prev = gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName'
           $lines = @()
           if ($prev) {
             $prevSha = gh api "repos/$($env:GITHUB_REPOSITORY)/commits/$prev" --jq '.sha'
+            if ($LASTEXITCODE -ne 0) { $prevSha = $null }
             if ($prevSha -and $prevSha -ne $sha) {
               $lines = gh api "repos/$($env:GITHUB_REPOSITORY)/compare/$($prevSha)...$($sha)" --jq '.commits | reverse | .[:40][] | "- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")"'
             }

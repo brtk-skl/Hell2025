@@ -20,7 +20,8 @@ namespace HellLauncher
         GhRun lastRun;
         InstallState state = new InstallState();
         CancellationTokenSource busyCts;
-        bool busy, refreshing, closeAfterCancel;
+        bool busy, refreshing, closeAfterCancel, cleanedUp;
+        internal static bool SelfUpdateEnabled = true;
         string statusText = "";
         Color statusColor = Theme.Muted;
 
@@ -45,6 +46,8 @@ namespace HellLauncher
 
         public MainForm()
         {
+            // Erst nach dem Anlegen aller Elemente skalieren, sonst bleibt bei 125/150 % alles auf 100 %
+            SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Hell 2025 Launcher";
@@ -146,13 +149,14 @@ namespace HellLauncher
 
             Load += async (s, e) => await OnLoadAsync();
             FormClosing += OnClosing;
+            ResumeLayout(false);
+            PerformLayout();
         }
 
         // ------------------------------------------------------------------ Start
 
         async Task OnLoadAsync()
         {
-            CleanupOldLauncher();
             settings = Json.Load<LauncherSettings>(SettingsPath) ?? new LauncherSettings();
             gh = new GitHub(string.IsNullOrEmpty(settings.Repo) ? BuildInfo.DefaultRepo : settings.Repo);
             lblSub.Text = "Dev-Launcher  ·  github.com/" + gh.Repo + (BuildInfo.LauncherVersion == "dev" ? "  ·  dev" : "");
@@ -198,22 +202,35 @@ namespace HellLauncher
             if (showStatus) SetStatus("Suche nach neuen Builds …", Theme.Muted);
             try
             {
-                var rel = await gh.GetLatestReleaseAsync(CancellationToken.None);
-                if (rel != null && (manifest == null || latest == null || latest.Tag != rel.Tag))
-                    manifest = await gh.GetManifestAsync(rel, CancellationToken.None);
-                if (rel == null) manifest = null;
-                latest = rel;
+                using (var timeout = new CancellationTokenSource(60 * 1000))
+                {
+                    var rel = await gh.GetLatestReleaseAsync(timeout.Token);
+                    if (rel != null && (manifest == null || latest == null || latest.Tag != rel.Tag))
+                        manifest = await gh.GetManifestAsync(rel, timeout.Token);
+                    if (rel == null) manifest = null;
+                    latest = rel;
 
-                try { lastRun = await gh.GetLatestBuildRunAsync(CancellationToken.None); }
-                catch { lastRun = null; }
+                    try { lastRun = await gh.GetLatestBuildRunAsync(timeout.Token); }
+                    catch { lastRun = null; }
+                }
 
-                // Schneller nachschauen, solange auf GitHub gerade gebaut wird
-                refreshTimer.Interval = lastRun != null && lastRun.IsRunning ? 60 * 1000 : 3 * 60 * 1000;
+                // 2 Anfragen alle 3 min = 40 pro Stunde. GitHub erlaubt ohne Anmeldung 60.
+                refreshTimer.Interval = 3 * 60 * 1000;
+                CleanupOldLauncher(); // erst wenn dieser Launcher nachweislich laeuft
 
                 if (latest != null && manifest != null && await TrySelfUpdateAsync()) return;
 
                 if (latest == null) SetStatus("Es gibt noch keinen fertigen Build. Der erste wird gerade auf GitHub gebaut.", Theme.Amber);
                 else if (showStatus || statusColor != Theme.Red) SetStatus("", Theme.Muted);
+            }
+            catch (OperationCanceledException)
+            {
+                SetStatus("GitHub antwortet nicht. Bitte Internetverbindung prüfen.", Theme.Red);
+            }
+            catch (LauncherException ex)
+            {
+                SetStatus(ex.Message, Theme.Red);
+                refreshTimer.Interval = 15 * 60 * 1000; // Limit erreicht: nicht weiter anklopfen
             }
             catch (Exception ex)
             {
@@ -253,7 +270,7 @@ namespace HellLauncher
             RenderRun();
 
             lblFolder.Text = inst == null ? "Spielordner: noch nicht gewählt" : "Spielordner: " + inst.InstallDir;
-            lnkFolder.Location = new Point(lblFolder.Right + 6, lblFolder.Top);
+            lnkFolder.Location = new Point(lblFolder.Right + Theme.Px(6), lblFolder.Top);
 
             if (busy)
             {
@@ -263,6 +280,11 @@ namespace HellLauncher
             else if (!Installed)
             {
                 btnMain.Text = latest == null || manifest == null ? "WARTE AUF BUILD" : state.IsInstalled ? "REPARIEREN" : "INSTALLIEREN";
+                btnMain.Enabled = latest != null && manifest != null;
+            }
+            else if (state.Incomplete)
+            {
+                btnMain.Text = "FORTSETZEN";
                 btnMain.Enabled = latest != null && manifest != null;
             }
             else if (UpdateAvailable)
@@ -279,13 +301,14 @@ namespace HellLauncher
             btnMain.BackColor = btnMain.Enabled ? Theme.Accent : Theme.Border;
             btnMain.ForeColor = btnMain.Enabled ? Theme.Text : Theme.Muted;
 
-            btnPlay.Visible = !busy && Installed && UpdateAvailable;
+            bool showPlay = !busy && Installed && UpdateAvailable && !state.Incomplete;
+            btnPlay.Visible = showPlay;
             // Platz links vom Hauptbutton: 32 .. 620
-            int x = btnPlay.Visible ? 32 + 150 + 6 : 32;
-            int bw = btnPlay.Visible ? 100 : 108, gap = btnPlay.Visible ? 6 : 8;
+            int x = showPlay ? 32 + 150 + 6 : 32;
+            int bw = showPlay ? 100 : 108, gap = showPlay ? 6 : 8;
             foreach (var b in new[] { btnRefresh, btnVerify, btnOpen, btnGitHub })
             {
-                b.SetBounds(x, 540, bw, 34);
+                b.SetBounds(Theme.Px(x), Theme.Px(540), Theme.Px(bw), Theme.Px(34));
                 x += bw + gap;
             }
             btnRefresh.Enabled = !busy;
@@ -354,7 +377,11 @@ namespace HellLauncher
             bar.Value = frac;
             string eta = p.BytesPerSecond > 1 ? Format.Duration((p.BytesTotal - p.BytesDone) / p.BytesPerSecond) : "";
             string text;
-            if (p.Phase == "Assets")
+            if (p.PausedSeconds > 0)
+                text = string.Format("GitHub bremst gerade, weiter in {0} s  ·  {1} / {2} Dateien", p.PausedSeconds, Format.Number(p.FilesDone), Format.Number(p.FilesTotal));
+            else if (p.Phase == "Pruefen")
+                text = string.Format("Prüfe Dateien: {0} / {1}", Format.Number(p.FilesDone), Format.Number(p.FilesTotal));
+            else if (p.Phase == "Assets")
                 text = string.Format("Lade Assets: {0} / {1} Dateien  ·  {2} / {3}  ·  {4}/s{5}",
                     Format.Number(p.FilesDone), Format.Number(p.FilesTotal), Format.Bytes(p.BytesDone), Format.Bytes(p.BytesTotal),
                     Format.Bytes((long)p.BytesPerSecond), eta != "" ? "  ·  noch ca. " + eta : "");
@@ -374,7 +401,7 @@ namespace HellLauncher
                 if (busyCts != null) busyCts.Cancel();
                 return;
             }
-            if (!Installed || UpdateAvailable) await InstallAsync(false);
+            if (!Installed || UpdateAvailable || state.Incomplete) await InstallAsync(false);
             else Play();
         }
 
@@ -394,7 +421,7 @@ namespace HellLauncher
             }
 
             var inst = CurrentInstaller;
-            var plan = inst.ComputePlan(latest, manifest, state, verify);
+            var plan = inst.ComputePlan(latest, manifest, state, false);
             if (!state.IsInstalled && plan.DownloadBytes > 1L << 30)
             {
                 var msg = string.Format("Beim ersten Mal werden {0} Assets ({1} Dateien) heruntergeladen.\n\nZiel: {2}\nFrei: {3}\n\nLos geht's?",
@@ -412,12 +439,12 @@ namespace HellLauncher
             {
                 await Task.Run(() => inst.RunAsync(latest, manifest, verify, progress, busyCts.Token));
                 LoadLocalState();
-                SetStatus("Fertig. Build #" + state.Build + " ist installiert.", Theme.Green);
+                SetStatus("Fertig. Build #" + state.Build + " ist installiert." + BackupHint(inst), Theme.Green);
             }
             catch (OperationCanceledException)
             {
                 LoadLocalState();
-                SetStatus("Abgebrochen. Beim nächsten Mal geht es an derselben Stelle weiter.", Theme.Amber);
+                SetStatus("Abgebrochen. Beim nächsten Mal geht es an derselben Stelle weiter." + BackupHint(inst), Theme.Amber);
             }
             catch (Exception ex)
             {
@@ -432,6 +459,11 @@ namespace HellLauncher
                 Render();
                 if (closeAfterCancel) Close();
             }
+        }
+
+        static string BackupHint(Installer inst)
+        {
+            return inst.BackupCount == 0 ? "" : "  " + inst.BackupCount + " geänderte Datei(en) von dir gesichert in .launcher\\backup.";
         }
 
         void Play()
@@ -499,7 +531,7 @@ namespace HellLauncher
 
         async Task<bool> TrySelfUpdateAsync()
         {
-            if (BuildInfo.LauncherVersion == "dev") return false;
+            if (!SelfUpdateEnabled || BuildInfo.LauncherVersion == "dev") return false;
             if (string.IsNullOrEmpty(manifest.Launcher) || manifest.Launcher == BuildInfo.LauncherVersion) return false;
             if (settings.LastSelfUpdateTo == manifest.Launcher) return false; // nicht in einer Schleife landen
             var asset = latest.FindAsset(Installer.LauncherName);
@@ -511,7 +543,8 @@ namespace HellLauncher
             try
             {
                 SetStatus("Neue Launcher-Version wird geladen …", Theme.Text);
-                await Installer.DownloadPlainAsync(asset.Url, newPath, asset.Size, null, CancellationToken.None);
+                await Installer.DownloadPlainAsync(asset, newPath, null, CancellationToken.None);
+                if (busy) { File.Delete(newPath); return false; } // inzwischen wurde eine Installation gestartet
                 if (File.Exists(oldPath)) File.Delete(oldPath);
                 File.Move(exe, oldPath);   // eine laufende exe darf man umbenennen
                 File.Move(newPath, exe);
@@ -530,14 +563,11 @@ namespace HellLauncher
             }
         }
 
-        static void CleanupOldLauncher()
+        void CleanupOldLauncher()
         {
-            var old = Application.ExecutablePath + ".old";
-            for (int i = 0; i < 10 && File.Exists(old); i++)
-            {
-                try { File.Delete(old); }
-                catch { Thread.Sleep(200); }
-            }
+            if (cleanedUp) return;
+            cleanedUp = true;
+            try { File.Delete(Application.ExecutablePath + ".old"); } catch { }
         }
 
         // ------------------------------------------------------------------ Sonstiges
@@ -547,9 +577,14 @@ namespace HellLauncher
             if (!busy) return;
             var r = MessageBox.Show(this, "Der Download läuft noch. Abbrechen und schließen?\n(Beim nächsten Start geht es an derselben Stelle weiter.)",
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            e.Cancel = true;
-            if (r == DialogResult.Yes && busyCts != null)
+            if (r != DialogResult.Yes)
             {
+                e.Cancel = true;
+            }
+            else if (busy && busyCts != null)
+            {
+                // Erst sauber abbrechen, das Fenster schliesst sich danach selbst
+                e.Cancel = true;
                 closeAfterCancel = true;
                 busyCts.Cancel();
             }

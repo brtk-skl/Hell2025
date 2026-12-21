@@ -6,7 +6,7 @@ Du brauchst lokal **keinen** Windows-Rechner zum Kompilieren, nur zum Spielen.
 ## So läuft es
 
 ```
-Code ändern (Mac / Server)  →  git push  →  GitHub baut (ca. 15–30 min)  →  Release "build-N"
+Code ändern (Mac / Server)  →  git push  →  GitHub baut (ca. 7–12 min)   →  Release "build-N"
                                                                                   ↓
                                          Windows-PC: Hell2025Launcher.exe → "Aktualisieren" → "Spielen"
 ```
@@ -21,11 +21,12 @@ Code ändern (Mac / Server)  →  git push  →  GitHub baut (ca. 15–30 min)  
    weil die exe nicht signiert ist: **"Weitere Informationen" → "Trotzdem ausführen"**.
 2. **Installieren:** Ordner wählen. Beim ersten Mal werden ca. 11 GB Assets geladen.
    Abbrechen ist kein Problem, es geht beim nächsten Mal an derselben Stelle weiter.
-3. Danach lädt **Aktualisieren** nur noch das, was sich wirklich geändert hat (meist nur die exe, ein paar MB).
+3. Danach lädt **Aktualisieren** nur noch das, was sich wirklich geändert hat (meist nur das Spielpaket, ca. 14 MB).
 4. Der Launcher zeigt an, ob auf GitHub gerade ein Build läuft oder fehlgeschlagen ist (Klick öffnet das Log).
 5. Der Launcher aktualisiert sich selbst, wenn sich sein Code ändert.
 
-Jede Datei wird nach dem Download mit der Git-Prüfsumme verglichen. **Dateien prüfen** repariert kaputte oder fehlende Dateien.
+Jede Datei wird nach dem Download mit einer Prüfsumme verglichen. **Dateien prüfen** repariert kaputte oder fehlende Dateien.
+Maps und Configs, die du im Spiel änderst, bleiben dabei unberührt. Ändert ein Update dieselbe Datei, liegt deine Version danach in `.launcher\backup`.
 
 ## Code bearbeiten auf dem Mac
 
@@ -40,7 +41,7 @@ git sparse-checkout set .github Launcher Hell2025/Hell2025/src Hell2025/Hell2025
 Bearbeiten mit VS Code / Cursor / Claude Code, dann:
 
 ```bash
-git add -A && git commit -m "Was ich geändert habe" && git push
+git add -A && git commit -m "Was ich geändert habe" && git pull --rebase && git push
 ```
 
 Der Commit-Text taucht im Launcher unter "Änderungen" auf.
@@ -53,11 +54,10 @@ Der Workflow **"Original-Updates holen"** schaut jeden Morgen, ob es bei `livina
 übernimmt sie und startet einen Build. Manuell starten: Actions → "Original-Updates holen" → "Run workflow".
 Wenn eigene Änderungen mit dem Original kollidieren, schlägt er fehl, dann muss von Hand gemergt werden.
 Abschalten: Actions → "Original-Updates holen" → "…" → "Disable workflow".
+GitHub schaltet den Zeitplan nach 60 Tagen ohne Aktivität selbst ab. Wieder einschalten: `gh workflow enable sync-upstream.yml -R brtk-skl/Hell2025`.
 
-## Warum nicht nativ auf dem Mac?
+## Mac-Version (in Arbeit)
 
-- Das Spiel braucht **OpenGL 4.6 mit Bindless Textures**, macOS kann nur OpenGL 4.1 (ohne Compute Shader).
-- PhysX 5, FMOD, Compressonator usw. liegen nur als fertige Windows-Bibliotheken (`.lib`/`.dll`) im Repo.
-- Auch Windows in einer VM auf Apple Silicon (Parallels/VMware) liefert kein OpenGL 4.6 mit Bindless Textures.
-
-Spielen geht also nur auf einem Windows-PC mit ordentlicher Grafikkarte (oder einem Cloud-Gaming-PC).
+Ziel sind Macs mit M-Chip und macOS 26. Apples eigenes OpenGL endet bei 4.1, das Spiel braucht 4.6 mit Bindless Textures.
+Deshalb läuft der OpenGL-Renderer über Mesa: Zink übersetzt OpenGL in Vulkan, KosmicKrisp übersetzt Vulkan in Metal.
+Der Vulkan-Renderer des Spiels geht auf dem Mac nicht, weil er Ray Query braucht und die Mac-Treiber das nicht haben.
