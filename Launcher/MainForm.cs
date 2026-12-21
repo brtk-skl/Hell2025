@@ -280,11 +280,13 @@ namespace HellLauncher
             btnMain.ForeColor = btnMain.Enabled ? Theme.Text : Theme.Muted;
 
             btnPlay.Visible = !busy && Installed && UpdateAvailable;
-            int x = btnPlay.Visible ? 32 + 150 + 8 : 32;
+            // Platz links vom Hauptbutton: 32 .. 620
+            int x = btnPlay.Visible ? 32 + 150 + 6 : 32;
+            int bw = btnPlay.Visible ? 100 : 108, gap = btnPlay.Visible ? 6 : 8;
             foreach (var b in new[] { btnRefresh, btnVerify, btnOpen, btnGitHub })
             {
-                b.SetBounds(x, 540, 108, 34);
-                x += 116;
+                b.SetBounds(x, 540, bw, 34);
+                x += bw + gap;
             }
             btnRefresh.Enabled = !busy;
             btnVerify.Enabled = !busy && state.IsInstalled && latest != null && manifest != null;
