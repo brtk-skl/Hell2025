@@ -245,6 +245,13 @@ namespace OpenGL::TextureUploader {
                 slot.fence = nullptr;
                 MarkUploadComplete(*slot.texture);
                 slot.texture = nullptr;
+
+                // The largest texture decides the size of the slot, so give it back when nothing is waiting
+                if (g_uploadQueue.empty()) {
+                    glDeleteBuffers(1, &slot.pbo);
+                    slot.pbo = 0;
+                    slot.capacity = 0;
+                }
             }
             else if (result == GL_WAIT_FAILED) {
                 Logging::Error() << "OpenGL::TextureUploader::Update(..) encountered a failed texture upload fence\n";

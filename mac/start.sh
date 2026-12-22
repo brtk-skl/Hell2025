@@ -8,11 +8,20 @@ if [ ! -d "$base/spiel/res" ]; then
 fi
 cd "$base/spiel" || exit 1
 export HELL_MAX_TEXTURE=${HELL_MAX_TEXTURE:-$(head -1 "$base/texturen.txt" 2>/dev/null)}
+memory=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+if [ "$memory" -le 8 ]; then
+    # Wenig Speicher: nacheinander laden und mit weniger Bildpunkten rechnen
+    export HELL_LOW_MEMORY=1 HELL_RENDER_HEIGHT=${HELL_RENDER_HEIGHT:-720}
+fi
+# Notbremse: das Spiel beendet sich, bevor der Mac haengt
+export HELL_MEMORY_LIMIT=${HELL_MEMORY_LIMIT:-$((memory * 1024 * 62 / 100))} HELL_MEMORY_REPORT=1
 { sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize; } >"$base/spiel.log" 2>&1
-"$here/Hell2025" >>"$base/spiel.log" 2>&1
+nice -n 5 "$here/Hell2025" >>"$base/spiel.log" 2>&1
 code=$?
 echo "Beendet mit Code $code" >>"$base/spiel.log"
-if [ $code -ne 0 ]; then
+if [ $code -eq 77 ]; then
+    osascript -e 'display alert "Hell2025 wurde beendet" message "Der Speicher war fast voll. Bitte andere Programme schliessen und nochmal starten. Passiert es wieder, die Datei spiel.log im Ordner Hell2025 an Claude schicken."'
+elif [ $code -ne 0 ]; then
     osascript -e "display alert \"Hell2025 ist abgestuerzt (Code $code)\" message \"Bitte die Datei spiel.log im Ordner Hell2025 an Claude schicken.\""
 fi
 exit $code

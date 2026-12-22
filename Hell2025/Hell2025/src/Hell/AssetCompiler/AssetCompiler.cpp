@@ -86,6 +86,15 @@ namespace Hell::AssetCompiler {
             return hash;
         }
 
+        // A download or a git checkout changes the times of the source files. On a Mac the installer dates them back.
+        bool IsNewer(const std::string& outputPath, uint64_t sourceTimestamp) {
+            #ifdef _WIN32
+            return false;
+            #else
+            return File::GetLastModifiedTime(outputPath) > sourceTimestamp;
+            #endif
+        }
+
         ModelBvhData BuildModelBvh(const ModelData& model) {
             ModelBvhData result;
             result.timestamp = model.timestamp;
@@ -117,7 +126,7 @@ namespace Hell::AssetCompiler {
                 const bool outputIsCurrent =
                     File::Exists(outputPath) &&
                     AssetFormats::ReadModelMetadata(outputPath, metadata) &&
-                    metadata.timestamp == sourceTimestamp;
+                    (metadata.timestamp == sourceTimestamp || IsNewer(outputPath, sourceTimestamp));
 
                 if (!outputIsCurrent) {
                     ModelData model = ImportModel(fileInfo.path);
@@ -137,7 +146,7 @@ namespace Hell::AssetCompiler {
                 const bool outputIsCurrent =
                     File::Exists(outputPath) &&
                     AssetFormats::ReadModelMetadata(outputPath, metadata) &&
-                    metadata.timestamp == sourceTimestamp;
+                    (metadata.timestamp == sourceTimestamp || IsNewer(outputPath, sourceTimestamp));
 
                 if (!outputIsCurrent) {
                     ModelData model = ImportVatCarrierModel(fileInfo.path);
@@ -191,7 +200,7 @@ namespace Hell::AssetCompiler {
                 const bool outputIsCurrent =
                     File::Exists(outputPath) &&
                     AssetFormats::ReadSkinnedModelMetadata(outputPath, metadata) &&
-                    metadata.timestamp == compileStamp &&
+                    (metadata.timestamp == compileStamp || IsNewer(outputPath, sourceTimestamp)) &&
                     (!morphTargetSelection.manifestExists || metadata.version == AssetFormats::SKINNED_MODEL_VERSION);
 
                 if (!outputIsCurrent) {

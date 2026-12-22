@@ -1,4 +1,7 @@
 #pragma once
+#ifndef _WIN32
+#include "platform/MemoryGuard.h"
+#endif
 #include "Unloved/Common/Types.h"
 #include "GL_back_end.h"
 #include "GL_resource_manager.h"
@@ -37,6 +40,9 @@ namespace OpenGL::BackEnd {
             std::cout << "Failed to initialize GLAD\n";
             return;
         }
+        #ifndef _WIN32
+        MemoryGuard::HookOpenGL();
+        #endif
         // Print some shit
         GLint major, minor;
         glGetIntegerv(GL_MAJOR_VERSION, &major);

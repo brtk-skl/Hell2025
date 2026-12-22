@@ -1,4 +1,7 @@
 #include "AssetLoader.h"
+#ifndef _WIN32
+#include "platform/MemoryGuard.h"
+#endif
 
 #include "Hell/AssetFormats/AssetFormats.h"
 #include "Hell/Bvh/BVH.h"
@@ -93,6 +96,13 @@ namespace Hell::AssetLoader {
         constexpr int MAX_SKINNED_MODEL_LOAD_JOBS_IN_FLIGHT = 32;
         constexpr int MAX_TEXTURE_LOAD_JOBS_IN_FLIGHT = 32;
 
+        int JobLimit(int normal, int lowMemory) {
+            #ifndef _WIN32
+            if (MemoryGuard::LowMemory()) return lowMemory;
+            #endif
+            return normal;
+        }
+
         void CreateModelLoadJob(Model& model) {
             ModelDataLoadJob& modelLoadJob = g_modelLoadJobs.emplace_back();
             modelLoadJob.modelId = model.GetModelId();
@@ -152,7 +162,7 @@ namespace Hell::AssetLoader {
 
                 // Begin work if awaiting
                 if (job.awaitingWork) {
-                    if (activeJobCount >= MAX_ANIMATION_LOAD_JOBS_IN_FLIGHT) {
+                    if (activeJobCount >= JobLimit(MAX_ANIMATION_LOAD_JOBS_IN_FLIGHT, 1)) {
                         return;
                     }
 
@@ -204,7 +214,7 @@ namespace Hell::AssetLoader {
 
                 // Begin work if awaiting
                 if (job.awaitingWork) {
-                    if (activeJobCount >= MAX_MODEL_LOAD_JOBS_IN_FLIGHT) {
+                    if (activeJobCount >= JobLimit(MAX_MODEL_LOAD_JOBS_IN_FLIGHT, 3)) {
                         return;
                     }
 
@@ -258,7 +268,7 @@ namespace Hell::AssetLoader {
 
                 // Begin work if awaiting
                 if (job.awaitingWork) {
-                    if (activeJobCount >= MAX_SKINNED_MODEL_LOAD_JOBS_IN_FLIGHT) {
+                    if (activeJobCount >= JobLimit(MAX_SKINNED_MODEL_LOAD_JOBS_IN_FLIGHT, 1)) {
                         return;
                     }
 
@@ -310,7 +320,7 @@ namespace Hell::AssetLoader {
 
                 // Begin work if awaiting
                 if (job.awaitingWork) {
-                    if (activeJobCount >= MAX_TEXTURE_LOAD_JOBS_IN_FLIGHT) {
+                    if (activeJobCount >= JobLimit(MAX_TEXTURE_LOAD_JOBS_IN_FLIGHT, 3)) {
                         return;
                     }
 
@@ -368,6 +378,9 @@ namespace Hell::AssetLoader {
                 // Remove job on success
                 if (texture->GetUploadState() == UploadState::UPLOADED) {
                     AddLoadLogItem("Uploaded " + texture->GetFilePath());
+                    #ifndef _WIN32
+                    if (MemoryGuard::LowMemory()) texture->FreeCPUMemory(); // otherwise freed when all assets are loaded
+                    #endif
                     g_textureUploadJobs.erase(g_textureUploadJobs.begin() + i);
                     continue;
                 }

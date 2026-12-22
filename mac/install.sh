@@ -34,6 +34,20 @@ known="$BASE/.dateien-fertig.txt"
 touch "$known"
 blobhash() { { printf 'blob %s\0' "$(wc -c <"$1" | tr -d ' ')"; cat "$1"; } | shasum | cut -d' ' -f1; }
 
+# Einmalig: Modelle pruefen, die ein abgebrochener Start beschaedigt haben kann
+sources='^res/(models_raw|skinned_models_raw|VAT)/.*\.(fbx|FBX|obj|OBJ)$'
+if [ ! -f "$BASE/.modelle-geprueft" ] && [ -s "$known" ]; then
+    echo "Vorhandene Modelle pruefen"
+    while IFS=$'\t' read -r hash size path url; do
+        case "$path" in res/models/*|res/skinned_models/*)
+            if [ -f "$GAME/$path" ] && [ "$(blobhash "$GAME/$path")" != "$hash" ]; then rm -f "$GAME/$path"; fi ;;
+        esac
+    done <"$TMP/neu/dateien.txt"
+    cut -f3 "$TMP/neu/dateien.txt" | grep -E "$sources" | while read -r path; do
+        if [ -f "$GAME/$path" ]; then touch -t 202001010000 "$GAME/$path"; fi
+    done
+fi
+
 round=1
 while :; do
     # Offen ist alles, was noch nicht mit dieser Pruefsumme geladen wurde oder fehlt
@@ -69,7 +83,10 @@ while :; do
                 fi ;;
             esac
             # Kopieren, weil zwei Dateien denselben Inhalt haben koennen
-            cp "$part" "$GAME/$path" && printf '%s\t%s\n' "$hash" "$path" >>"$known"
+            cp "$part" "$GAME/$path" || continue
+            # Quelldateien zurueckdatieren, sonst wandelt das Spiel beim Start alle Modelle neu um
+            if [[ "$path" =~ $sources ]]; then touch -t 202001010000 "$GAME/$path"; fi
+            printf '%s\t%s\n' "$hash" "$path" >>"$known"
         done <"$list"
         cut -f1 "$list" | while read -r hash; do rm -f "$TMP/teile/$hash"; done
         loaded=$((loaded + $(wc -l <"$list")))
@@ -78,6 +95,8 @@ while :; do
     echo
     round=$((round + 1))
 done
+
+touch "$BASE/.modelle-geprueft"
 
 say "3/3 App einrichten"
 memory=8

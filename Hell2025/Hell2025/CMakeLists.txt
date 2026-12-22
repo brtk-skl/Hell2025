@@ -44,6 +44,7 @@ foreach(LINE IN LISTS PROJECT_LINES)
 endforeach()
 list(APPEND SOURCES
     platform/fmod_miniaudio.cpp
+    platform/MemoryGuard.cpp
     platform/ImageCompressor_bc7enc.cpp
     vendor/bc7enc/bc7enc.cpp)
 

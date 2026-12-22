@@ -17,6 +17,10 @@
 
 #include "Unloved/Unloved.h"
 
+#ifndef _WIN32
+#include "platform/MemoryGuard.h"
+#endif
+
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -30,6 +34,7 @@ int main() {
     // Engine Init
     uint32_t maxTextureResolution = 2048;
     #ifndef _WIN32
+    MemoryGuard::Start();
     // Lower values save graphics memory, 0 keeps the default
     if (const char* value = std::getenv("HELL_MAX_TEXTURE")) {
         if (const int resolution = std::atoi(value); resolution > 0) maxTextureResolution = uint32_t(resolution);

@@ -6,6 +6,7 @@
 #include "Hell/Serialization/Json.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <system_error>
 
@@ -16,6 +17,13 @@ namespace Config {
 
     void Init() {
         g_resolutions.gBuffer = { 1920, 1080 };
+        #ifndef _WIN32
+        // Less work for small graphics chips, for example HELL_RENDER_HEIGHT=720
+        if (const char* value = std::getenv("HELL_RENDER_HEIGHT")) {
+            const int height = std::clamp(std::atoi(value), 540, 1080) / 36 * 36;
+            g_resolutions.gBuffer = { height * 16 / 9, height };
+        }
+        #endif
         g_resolutions.gBufferHalfRes = g_resolutions.gBuffer / 2;
         g_resolutions.finalImage = { 1920 / 2, 1080 / 2 };
         g_resolutions.ui = { 1920, 1080 };
