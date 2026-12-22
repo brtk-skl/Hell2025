@@ -14,7 +14,8 @@ if [ "$memory" -le 8 ]; then
     export HELL_LOW_MEMORY=1 HELL_RENDER_HEIGHT=${HELL_RENDER_HEIGHT:-720}
 fi
 # Notbremse: das Spiel beendet sich, bevor der Mac haengt
-export HELL_MEMORY_LIMIT=${HELL_MEMORY_LIMIT:-$((memory * 1024 * 62 / 100))} HELL_MEMORY_REPORT=1
+export HELL_MEMORY_LIMIT=${HELL_MEMORY_LIMIT:-$((memory * 1024 * 75 / 100))} HELL_MEMORY_REPORT=1
+export MallocLargeCache=0 # freien Speicher gleich an macOS zurueckgeben
 { sw_vers; sysctl -n machdep.cpu.brand_string hw.memsize; } >"$base/spiel.log" 2>&1
 nice -n 5 "$here/Hell2025" >>"$base/spiel.log" 2>&1
 code=$?

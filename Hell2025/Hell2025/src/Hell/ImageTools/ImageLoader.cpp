@@ -2,6 +2,10 @@
 #include "DDS.h"
 
 #include "Hell/Logging.h"
+#ifndef _WIN32
+#include "platform/MemoryGuard.h"
+#include <glm/gtc/packing.hpp>
+#endif
 
 #include <stb_image.h>
 #include <tinyexr.h>
@@ -36,6 +40,29 @@ namespace Hell::ImageTools {
             }
             return mipCount;
         }
+
+        #ifndef _WIN32
+        // Halves an image with 8 bits per channel until no side is longer than maxSize
+        void ShrinkImage(TextureMip& mip, size_t channelCount, uint32_t maxSize) {
+            while (std::max(mip.width, mip.height) > maxSize && mip.width % 2 == 0 && mip.height % 2 == 0) {
+                const size_t width = mip.width / 2, height = mip.height / 2, sourceRow = size_t(mip.width) * channelCount;
+                decltype(mip.data) half(width * height * channelCount);
+                const uint8_t* source = reinterpret_cast<const uint8_t*>(mip.data.data());
+                uint8_t* target = reinterpret_cast<uint8_t*>(half.data());
+                for (size_t y = 0; y < height; y++) {
+                    const uint8_t* row = source + y * 2 * sourceRow;
+                    for (size_t x = 0; x < width; x++, row += 2 * channelCount) {
+                        for (size_t c = 0; c < channelCount; c++) {
+                            *target++ = uint8_t((row[c] + row[c + channelCount] + row[c + sourceRow] + row[c + sourceRow + channelCount] + 2) / 4);
+                        }
+                    }
+                }
+                mip.width = uint32_t(width);
+                mip.height = uint32_t(height);
+                mip.data = std::move(half);
+            }
+        }
+        #endif
     }
 
     ImageData LoadImageData(const std::string& path, ImageDataType type, uint32_t maxCompressedTextureResolution) {
@@ -209,6 +236,14 @@ namespace Hell::ImageTools {
         }
 
         stbi_image_free(pixels);
+
+        #ifndef _WIN32
+        if (MemoryGuard::LowMemory()) {
+            const size_t channels = channelCount == 3 ? 4 : size_t(channelCount);
+            if (filepath.find("textures/uncompressed/") != std::string::npos) ShrinkImage(mip, channels, 1024);
+            if (filepath.find("textures/spritesheets/") != std::string::npos) ShrinkImage(mip, channels, 2048);
+        }
+        #endif
         return imageData;
     }
 
@@ -233,6 +268,19 @@ namespace Hell::ImageTools {
         TextureMip& mip = imageData.mips.emplace_back();
         mip.width = width;
         mip.height = height;
+
+        #ifndef _WIN32
+        if (MemoryGuard::LowMemory()) {
+            const size_t valueCount = static_cast<size_t>(width) * height * 4;
+            mip.data.resize(valueCount * sizeof(uint16_t));
+            uint16_t* halfs = reinterpret_cast<uint16_t*>(mip.data.data());
+            for (size_t i = 0; i < valueCount; i++) halfs[i] = glm::packHalf1x16(pixels[i]);
+            std::free(pixels);
+            imageData.format = ImageFormat::RGBA16_SFLOAT;
+            return imageData;
+        }
+        #endif
+
         mip.data.resize(static_cast<size_t>(width) * height * 4 * sizeof(float));
         std::memcpy(mip.data.data(), pixels, mip.data.size());
         std::free(pixels);

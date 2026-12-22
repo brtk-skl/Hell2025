@@ -18,6 +18,7 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
+#include <malloc/malloc.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -123,12 +124,31 @@ namespace {
             std::fprintf(stderr, "[MEMORY]   %6zu MB  %4d x %s\n", list[i].second.first >> 20, list[i].second.second, list[i].first.c_str());
     }
 
+    // What the memory consists of, from macOS itself. Goes to the log.
+    void SystemReport() {
+    #ifdef __APPLE__
+        std::fflush(nullptr);
+        const std::string pid = std::to_string(getpid());
+        if (std::system(("/usr/bin/footprint -p " + pid + " 1>&2; /usr/bin/vmmap -summary " + pid + " 1>&2").c_str()) != 0) std::fprintf(stderr, "[MEMORY] footprint failed\n");
+    #endif
+    }
+
+    // Loading frees a lot of small blocks, which macOS would keep for the game
+    void ReturnFreeMemory() {
+    #ifdef __APPLE__
+        malloc_zone_pressure_relief(nullptr, 0);
+    #endif
+    }
+
     void Watch(size_t limit, bool report) {
+        bool systemReport = false;
         size_t logged = 0;
         int critical = 0;
         for (int tick = 0;; tick++) {
             const size_t used = UsedMB();
             const int pressure = MemoryPressure();
+            if (tick % 8 == 0 && (tick < 240 || pressure >= 2)) ReturnFreeMemory();
+            if (report && !systemReport && tick >= 160) { systemReport = true; SystemReport(); }
             critical = pressure >= 4 ? critical + 1 : 0;
             if (used > logged + 250 || used + 250 < logged || tick % 120 == 0) {
                 logged = used;
@@ -138,6 +158,7 @@ namespace {
             if (limit != 0 && (used > limit || critical >= 12)) { // critical for 3 seconds
                 std::fprintf(stderr, "[MEMORY] Stopped: %zu MB used, limit %zu MB, pressure %d\n", used, limit, pressure);
                 Report();
+                if (report && pressure < 4) SystemReport();
                 std::fflush(nullptr);
                 _exit(77);
             }

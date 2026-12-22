@@ -788,6 +788,9 @@ namespace Hell::AssetLoader {
                 int meshId = CreateMesh(meshData.name, meshData.vertices, meshData.indices, meshData.aabbMin, meshData.aabbMax, meshData.parentIndex, meshData.localTransform, meshData.inverseBindTransform);
                 model.AddMeshIndex(meshId);
             }
+            #ifndef _WIN32
+            if (MemoryGuard::LowMemory()) std::vector<MeshData>().swap(model.m_modelData.meshes); // AssetGeometry has its own copy
+            #endif
         }
     }
 
@@ -813,6 +816,9 @@ namespace Hell::AssetLoader {
                     skinnedModel.AddMeshIndex(meshId);
                 }
             }
+            #ifndef _WIN32
+            if (MemoryGuard::LowMemory()) std::vector<SkinnedMeshData>().swap(skinnedModel.m_skinnedModelData.meshes);
+            #endif
         }
     }
 
