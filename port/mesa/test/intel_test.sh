@@ -45,5 +45,6 @@ fi
 ls -l "$libs/Frameworks"; otool -L "$libs/Frameworks/libEGL.dylib"
 
 ARCH=x86_64 "$here/build_app.sh" "$libs" "$glad" "$work/test" "$work/app"
-export LIBGL_ALWAYS_SOFTWARE=true # Zink takes a CPU device only with this
+# Zink takes a CPU device only with the first one, and with that EGL needs the second one to choose Zink.
+export LIBGL_ALWAYS_SOFTWARE=true MESA_LOADER_DRIVER_OVERRIDE=zink
 TEST_NAME=intel-lavapipe "$here/run_tests.sh" "$work/app/GLPortTest.app" "$game" "$results"
