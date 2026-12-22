@@ -9,14 +9,14 @@ mkdir -p "$1" "$4"
 work=$(cd "$1" && pwd); glad=$(cd "$2" && pwd); game=$(cd "$3" && pwd); results=$(cd "$4" && pwd)
 brew=$(brew --prefix)
 export MACOSX_DEPLOYMENT_TARGET=26.0
-export PATH="$brew/opt/bison/bin:$PATH" PKG_CONFIG_PATH="$brew/opt/llvm@20/lib/pkgconfig"
+export PATH="$brew/opt/bison/bin:$work/loader/bin:$PATH" PKG_CONFIG_PATH="$brew/opt/llvm@20/lib/pkgconfig"
 
 libs="$work/libs"
 if [ ! -f "$libs/done" ]; then
-    # The loader and its headers belong together.
-    for name in Vulkan-Headers Vulkan-Loader; do
+    # Homebrew has no bottles for Intel any more. Loader, headers and compiler from one SDK release.
+    for name in Vulkan-Headers Vulkan-Loader glslang; do
         [ -d "$work/$name" ] || git clone -q --depth 1 -b vulkan-sdk-1.4.335.0 "https://github.com/KhronosGroup/$name.git" "$work/$name"
-        cmake -S "$work/$name" -B "$work/$name/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/loader" -DCMAKE_PREFIX_PATH="$work/loader" -DBUILD_TESTS=OFF >"$work/$name.log" || { tail -30 "$work/$name.log"; exit 1; }
+        cmake -S "$work/$name" -B "$work/$name/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/loader" -DCMAKE_PREFIX_PATH="$work/loader" -DBUILD_TESTS=OFF -DENABLE_OPT=OFF >"$work/$name.log" || { tail -30 "$work/$name.log"; exit 1; }
         cmake --build "$work/$name/build" -j 4 --target install >>"$work/$name.log" || { tail -30 "$work/$name.log"; exit 1; }
     done
 
