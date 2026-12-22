@@ -155,6 +155,33 @@ jobs:
           echo "KosmicKrisp: ${{ steps.native.outcome }}, lavapipe: ${{ steps.lavapipe.outcome }}"
           [ "${{ steps.native.outcome }}" = success ]
 
+  # The macOS window code on software Vulkan. Needs no arm64 runner.
+  intel:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - *source
+      - *game
+      - uses: actions/cache@v4
+        with:
+          path: work/libs
+          key: intel-mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/test/intel_test.sh', 'port/mesa/patches/**') }}
+      - name: Tools
+        run: |
+          brew install -q bison 2>&1 | tail -1
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q meson mako packaging pyyaml
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Build and test
+        run: port/mesa/test/intel_test.sh work Hell2025/Hell2025/vendor/glad game/Hell2025/Hell2025 results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mesa-test-results-intel
+          path: |
+            results
+            ~/Library/Logs/DiagnosticReports
+
   # Zink and the test programs on Linux with software Vulkan. Needs no macOS runner.
   linux:
     runs-on: ubuntu-24.04

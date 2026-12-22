@@ -1261,7 +1261,7 @@ void main() {
         fflush(stdout);
         glfwSwapInterval(1);
         const double end = glfwGetTime() + hold;
-        for (int frame = 0; glfwGetTime() < end && !glfwWindowShouldClose(window); frame++) draw(30, false);
+        while (glfwGetTime() < end && !glfwWindowShouldClose(window)) draw(30, false);
     }
     glMakeTextureHandleNonResidentARB(handles[0]);
     glMakeTextureHandleNonResidentARB(handles[1]);
