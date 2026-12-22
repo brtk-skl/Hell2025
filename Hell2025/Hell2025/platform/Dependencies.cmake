@@ -25,4 +25,8 @@ foreach(OPTION enable-aufile enable-dbus enable-jack enable-ladspa enable-libsnd
 endforeach()
 
 FetchContent_MakeAvailable(glfw assimp fluidsynth)
+if(APPLE AND TARGET zlibstatic)
+    # The old zlib in assimp replaces fdopen() with NULL on a Mac unless fdopen is already a macro
+    target_compile_definitions(zlibstatic PRIVATE fdopen=fdopen)
+endif()
 target_link_libraries(Hell2025 PRIVATE glfw assimp::assimp libfluidsynth)

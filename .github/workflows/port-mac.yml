@@ -13,6 +13,9 @@ jobs:
   mac:
     runs-on: macos-26-intel # Baut fuer M-Chips. Die arm64-Rechner von GitHub sind oft ausgebucht.
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     env:
       MACOSX_DEPLOYMENT_TARGET: '26.0'
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -37,18 +40,27 @@ jobs:
           unzip -q ninja.zip; tar -xzf ccache.tar.gz --strip-components 1
           ./ninja --version; ./ccache --version | head -1
           echo "$PWD" >> "$GITHUB_PATH"
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: .ccache
           key: ccache-mac-${{ github.run_id }}
           restore-keys: ccache-mac-
       - name: PhysX
-        continue-on-error: true
-        run: |
-          git fetch --depth 1 origin port/physx
-          mkdir -p "$RUNNER_TEMP/physx-src" "$RUNNER_TEMP/physx/lib"
-          git archive FETCH_HEAD port/physx | tar -x -C "$RUNNER_TEMP/physx-src"
-          "$RUNNER_TEMP/physx-src/port/physx/build-physx.sh" --work "$RUNNER_TEMP/physx-work" --prefix "$RUNNER_TEMP/physx" --arch arm64 --no-test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: | # fertig gebaut vom Branch port/physx
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=physx-5.3.1-macos-arm64&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "port/physx")] | sort_by(.created_at) | last | .id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/physx.zip"
+            unzip -q "$RUNNER_TEMP/physx.zip" -d "$RUNNER_TEMP/physx"
+          else
+            git fetch --depth 1 origin port/physx
+            mkdir -p "$RUNNER_TEMP/physx-src"
+            git archive FETCH_HEAD port/physx | tar -x -C "$RUNNER_TEMP/physx-src"
+            "$RUNNER_TEMP/physx-src/port/physx/build-physx.sh" --work "$RUNNER_TEMP/physx-work" --prefix "$RUNNER_TEMP/physx" --arch arm64 --no-test
+          fi
+          ls "$RUNNER_TEMP/physx/lib"
       - name: Spiel
         run: |
           xcodebuild -version; clang --version
@@ -56,6 +68,11 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           ninja -C build -k 0
           otool -L build/Hell2025
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: .ccache
+          key: ccache-mac-${{ github.run_id }}
       - uses: actions/upload-artifact@v6
         with:
           name: Hell2025-mac-roh
