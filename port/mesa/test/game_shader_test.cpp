@@ -285,6 +285,13 @@ int main(int argc, char** argv) {
     gladSetGLPostCallback(PostCall);
     printf("%s, %s\n%zu programs\n", (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION), programs.size());
 
+    // KosmicKrisp has no transform feedback, software Vulkan has it unless it is told to hide it.
+    bool transformFeedback = false;
+    GLint extensions = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+    for (GLint i = 0; i < extensions; i++) transformFeedback |= !strcmp((const char*)glGetStringi(GL_EXTENSIONS, i), "GL_EXT_transform_feedback");
+    printf("transform feedback: %s\n", transformFeedback ? "yes" : "no");
+
     Use user;
     user.Prepare();
     ErrorOutput errors;

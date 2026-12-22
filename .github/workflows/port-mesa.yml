@@ -165,7 +165,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: work/libs
-          key: intel-mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/patches/**') }}
+          key: intel-mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/patches/**', 'port/mesa/test/patches/**') }}
       - name: Tools
         run: |
           brew install -q bison 2>&1 | tail -1
@@ -195,7 +195,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: work/install
-          key: linux-mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/test/linux_test.sh', 'port/mesa/patches/**') }}
+          key: linux-mesa-${{ hashFiles('port/mesa/build.sh', 'port/mesa/test/linux_test.sh', 'port/mesa/patches/**', 'port/mesa/test/patches/**') }}
       - name: Tools
         run: |
           sudo apt-get update -q

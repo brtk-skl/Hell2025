@@ -24,7 +24,7 @@ if [ ! -f "$libs/done" ]; then
     git init -q "$work/mesa"
     git -C "$work/mesa" fetch -q --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git "$commit"
     git -C "$work/mesa" checkout -q FETCH_HEAD
-    git -C "$work/mesa" -c user.name=build -c user.email=build@localhost am -q "$here"/../patches/*.patch
+    git -C "$work/mesa" -c user.name=build -c user.email=build@localhost am -q "$here"/../patches/*.patch "$here"/patches/*.patch
     cat >"$work/native.ini" <<EOF
 [binaries]
 llvm-config = '$brew/opt/llvm@20/bin/llvm-config'
@@ -47,4 +47,11 @@ ls -l "$libs/Frameworks"; otool -L "$libs/Frameworks/libEGL.dylib"
 ARCH=x86_64 "$here/build_app.sh" "$libs" "$glad" "$work/test" "$work/app"
 # Zink takes a CPU device only with the first one, and with that EGL needs the second one to choose Zink.
 export LIBGL_ALWAYS_SOFTWARE=true MESA_LOADER_DRIVER_OVERRIDE=zink
-TEST_NAME=intel-lavapipe "$here/run_tests.sh" "$work/app/GLPortTest.app" "$game" "$results"
+failed=0
+TEST_NAME=intel-lavapipe "$here/run_tests.sh" "$work/app/GLPortTest.app" "$game" "$results" || failed=1
+
+# Once more without transform feedback, as on KosmicKrisp.
+export LVP_HIDE_TRANSFORM_FEEDBACK=true
+TEST_NAME=intel-lavapipe-no-xfb "$here/run_tests.sh" "$work/app/GLPortTest.app" "$game" "$results" || failed=1
+grep -q '^transform feedback: no$' "$results/intel-lavapipe-no-xfb-shaders-1.txt" || { echo "error: transform feedback was not hidden"; failed=1; }
+exit $failed

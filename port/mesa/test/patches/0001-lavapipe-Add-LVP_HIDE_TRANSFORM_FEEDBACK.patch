@@ -1,0 +1,40 @@
+From 98f5689a8477a7c12a9a1ecdba00184bc918b09b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:46:20 +0000
+Subject: [PATCH] lavapipe: Add LVP_HIDE_TRANSFORM_FEEDBACK
+
+Only for the tests of the port: makes lavapipe report no
+VK_EXT_transform_feedback, like KosmicKrisp.
+
+Generated-by: LLM
+---
+ src/gallium/frontends/lavapipe/lvp_device.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/gallium/frontends/lavapipe/lvp_device.c b/src/gallium/frontends/lavapipe/lvp_device.c
+index 8ec6a45..322043d 100644
+--- a/src/gallium/frontends/lavapipe/lvp_device.c
++++ b/src/gallium/frontends/lavapipe/lvp_device.c
+@@ -1540,6 +1540,8 @@ lvp_physical_device_init(struct lvp_physical_device *device,
+ 
+    device->max_images = device->pscreen->shader_caps[MESA_SHADER_FRAGMENT].max_shader_images;
+    device->vk.supported_extensions = lvp_device_extensions_supported;
++   if (debug_get_bool_option("LVP_HIDE_TRANSFORM_FEEDBACK", false))
++      device->vk.supported_extensions.EXT_transform_feedback = false;
+ #if defined(HAVE_LIBDRM) && defined(HAVE_LINUX_UDMABUF_H)
+    int dmabuf_bits = DRM_PRIME_CAP_EXPORT | DRM_PRIME_CAP_IMPORT;
+    int supported_dmabuf_bits = device->pscreen->caps.dmabuf;
+@@ -1555,6 +1557,10 @@ lvp_physical_device_init(struct lvp_physical_device *device,
+ #endif
+ 
+    lvp_get_features(device, &device->vk.supported_features);
++   if (!device->vk.supported_extensions.EXT_transform_feedback) {
++      device->vk.supported_features.transformFeedback = false;
++      device->vk.supported_features.geometryStreams = false;
++   }
+    lvp_get_properties(device, &device->vk.properties);
+ 
+ #ifdef LVP_USE_WSI_PLATFORM
+-- 
+2.47.3
+
