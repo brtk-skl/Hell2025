@@ -3,6 +3,8 @@
 #   port/mesa/test/run_tests.sh <GLPortTest.app> <game folder with src and res> <result folder>
 # TEST_NAME names the run. Other variables go to the programs as they are.
 set -uo pipefail
+# A shader in the cache is not compiled again, which would hide errors of a second run with other settings.
+export MESA_SHADER_CACHE_DISABLE=true
 app=$1; game=$2; name=${TEST_NAME:-kosmickrisp}
 mkdir -p "$3"; results=$(cd "$3" && pwd)
 run() { # <seconds> <log name> <command...>
