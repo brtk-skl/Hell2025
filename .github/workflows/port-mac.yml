@@ -62,11 +62,12 @@ jobs:
           fi
           ls "$RUNNER_TEMP/physx/lib"
       - name: Spiel
+        timeout-minutes: 30 # ein Rechner von GitHub hing hier schon einmal fest
         run: |
           xcodebuild -version; clang --version
           cmake -G Ninja -S Hell2025/Hell2025 -B build -DCMAKE_OSX_ARCHITECTURES=arm64 -DPHYSX_ROOT="$RUNNER_TEMP/physx" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          ninja -C build -k 0
+          ninja -C build -k 0 -j 4
           otool -L build/Hell2025
       - uses: actions/cache/save@v6
         if: always()
