@@ -1,0 +1,30 @@
+From 2894e37aa1df86406d28dd309664088b5f6c473e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:59:49 +0000
+Subject: [PATCH] zink: Limit the cache of unused buffers to 64 MB
+
+An eighth of all memory is 1 GB on a machine with 8 GB of unified memory.
+Loading a game fills the cache with staging buffers, which then compete
+with the game for memory.
+
+Generated-by: LLM
+---
+ src/gallium/drivers/zink/zink_bo.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/zink/zink_bo.c b/src/gallium/drivers/zink/zink_bo.c
+index fa5410b..1cf6bc2 100644
+--- a/src/gallium/drivers/zink/zink_bo.c
++++ b/src/gallium/drivers/zink/zink_bo.c
+@@ -1446,7 +1446,7 @@ zink_bo_init(struct zink_screen *screen)
+    /* Create managers. */
+    pb_cache_init(&screen->pb.bo_cache, screen->info.mem_props.memoryTypeCount,
+                  500000, 1.5f, 0,
+-                 total_mem / 8, offsetof(struct zink_bo, cache_entry), screen,
++                 MIN2(total_mem / 8, 64 * 1024 * 1024), offsetof(struct zink_bo, cache_entry), screen,
+                  (void*)bo_destroy, (void*)bo_can_reclaim);
+ 
+    if (!pb_slabs_init(&screen->pb.bo_slabs,
+-- 
+2.47.3
+
