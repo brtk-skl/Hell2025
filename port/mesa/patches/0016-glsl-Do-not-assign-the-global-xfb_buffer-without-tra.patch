@@ -1,0 +1,40 @@
+From 2ba19159f03ce4aed10982fc3afb60ac33bb085d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:46:19 +0000
+Subject: [PATCH] glsl: Do not assign the global xfb_buffer without transform
+ feedback
+
+merge_qualifier() gave every output declared with a second qualifier, such
+as "out flat int", the implicit xfb_buffer 0. A driver without transform
+feedback has no buffer 0, so with GLSL 4.40 or later forced by
+MESA_GLSL_VERSION_OVERRIDE these shaders failed to compile:
+
+   invalid xfb_buffer specified 0 is larger than
+   MAX_TRANSFORM_FEEDBACK_BUFFERS - 1 (-1).
+
+Check for ARB_transform_feedback3 first, as the parser already does for
+plain outputs and for interface blocks. An xfb_buffer written in the shader
+is still an error on such a driver.
+
+Generated-by: LLM
+---
+ src/compiler/glsl/ast_type.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/compiler/glsl/ast_type.cpp b/src/compiler/glsl/ast_type.cpp
+index f593e97..72ecbab 100644
+--- a/src/compiler/glsl/ast_type.cpp
++++ b/src/compiler/glsl/ast_type.cpp
+@@ -405,7 +405,8 @@ ast_type_qualifier::merge_qualifier(YYLTYPE *loc,
+          if (q.flags.q.xfb_buffer) {
+             this->flags.q.xfb_buffer = 1;
+             this->xfb_buffer = q.xfb_buffer;
+-         } else if (!this->flags.q.xfb_buffer && this->flags.q.out &&
++         } else if (state->exts->ARB_transform_feedback3 &&
++                    !this->flags.q.xfb_buffer && this->flags.q.out &&
+                     !this->flags.q.in) {
+             /* Assign global xfb_buffer value */
+             this->flags.q.xfb_buffer = 1;
+-- 
+2.47.3
+
