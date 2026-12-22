@@ -27,7 +27,16 @@ jobs:
             Hell2025/Hell2025/vendor
             Hell2025/Hell2025/platform
             Hell2025/Hell2025/res/shaders
-      - run: brew install ninja ccache
+      - name: Werkzeuge # brew hat fuer Intel-Macs nichts Fertiges und braucht ewig
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"; cd "$RUNNER_TEMP/tools"
+          curl -fsSL --retry 5 -o ninja.zip https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip
+          curl -fsSL --retry 5 -o ccache.tar.gz https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz
+          echo "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b  ninja.zip" | shasum -a 256 -c
+          echo "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72  ccache.tar.gz" | shasum -a 256 -c
+          unzip -q ninja.zip; tar -xzf ccache.tar.gz --strip-components 1
+          ./ninja --version; ./ccache --version | head -1
+          echo "$PWD" >> "$GITHUB_PATH"
       - uses: actions/cache@v6
         with:
           path: .ccache
@@ -51,3 +60,42 @@ jobs:
         with:
           name: Hell2025-mac-roh
           path: build/Hell2025
+
+  paket:
+    needs: mac
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            mac
+      - uses: actions/download-artifact@v6
+        with:
+          name: Hell2025-mac-roh
+          path: roh
+      - name: Grafiktreiber holen
+        run: |
+          for i in $(seq 1 70); do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=mesa-macos-arm64&per_page=20" \
+              --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "port/mesa")] | sort_by(.created_at) | last | .id // empty')
+            [ -z "$id" ] || break
+            echo "Treiber noch nicht fertig"; sleep 60
+          done
+          [ -n "$id" ]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > mesa.zip
+          unzip -q mesa.zip; tar -xzf mesa-macos-arm64.tar.gz; ls -la mesa mesa/Frameworks
+      - run: mac/package.sh roh/Hell2025 mesa out
+      - name: Veroeffentlichen
+        run: |
+          gh release view mac-test >/dev/null 2>&1 || gh release create mac-test --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Mac-Testversion" --notes "Testversion fuer Macs mit M-Chip und macOS 26 oder neuer."
+          gh release upload mac-test out/Hell2025-mac.tar.gz --clobber
