@@ -6,7 +6,7 @@
 #
 # Runs on Apple silicon and, as a cross build, on Intel Macs. The result is always arm64.
 #
-# Needs Homebrew: brew install bison meson ninja pkgconf vulkan-loader
+# Needs Homebrew: brew install bison meson ninja pkgconf
 # and either the output of shaders.sh in $MESA_SHADERS or, to compile those here:
 # brew install llvm spirv-llvm-translator spirv-tools
 set -euo pipefail
@@ -108,13 +108,16 @@ ninja -C "$work/build" install >"$work/build.log" || { grep -A15 FAILED "$work/b
 grep -c 'warning:' "$work/build.log" || true
 
 step "Vulkan loader"
-loader="$brew/opt/vulkan-loader"
-if [ "$(uname -m)" != arm64 ]; then
-    brew fetch -q --bottle-tag=arm64_tahoe vulkan-loader
-    rm -rf "$work/loader" && mkdir "$work/loader"
-    tar -C "$work/loader" -xf "$(brew --cache --bottle-tag=arm64_tahoe vulkan-loader)"
-    loader=$(ls -d "$work"/loader/vulkan-loader/*)
+# Homebrew's bottle for macOS 26 on Apple silicon, vulkan-loader 1.4.370.0.
+bottle=5aeafe9494d46958e92cadea2e964f6072d484498dcd3631815901985de8847d
+if [ ! -d "$work/loader" ]; then
+    token=$(curl -sSf "https://ghcr.io/token?scope=repository:homebrew/core/vulkan-loader:pull" | sed 's/.*"token":"\([^"]*\)".*/\1/')
+    curl -sSfL --retry 3 -H "Authorization: Bearer $token" "https://ghcr.io/v2/homebrew/core/vulkan-loader/blobs/sha256:$bottle" -o "$work/loader.tar.gz"
+    echo "$bottle  $work/loader.tar.gz" | shasum -a 256 -c
+    mkdir "$work/loader"
+    tar -C "$work/loader" -xf "$work/loader.tar.gz"
 fi
+loader=$(ls -d "$work"/loader/vulkan-loader/*)
 echo "$loader"
 
 step "Collect"
