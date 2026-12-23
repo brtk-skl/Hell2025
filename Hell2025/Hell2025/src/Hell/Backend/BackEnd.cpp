@@ -26,6 +26,10 @@
 #include "Hell/ResourceManagement/TextureUploader.h"
 #include "Hell/Time.h"
 
+#ifdef __APPLE__
+#include "platform/MacWindow.h"
+#endif
+
 namespace Audio = Hell::Audio;
 namespace Input = Hell::Input;
 namespace InputMulti = Hell::InputMulti;
@@ -64,6 +68,9 @@ namespace Hell::BackEnd {
         if (!GLFW::Init(api, windowMode)) {
             return false;
         }
+        #ifndef _WIN32
+        Config::FitToScreen(GLFW::GetFullScreenWidth(), GLFW::GetFullScreenHeight());
+        #endif
 
         if (GetAPI() == API::OPENGL) {
             OpenGL::BackEnd::Init();
@@ -84,6 +91,9 @@ namespace Hell::BackEnd {
         AssetCompiler::CompileOutOfDateAssets();
         AssetLoader::Init(maxCompressedTextureResolution);
 
+        #ifdef __APPLE__
+        MacWindow_CoverScreen(GetWindowedMode() == WindowedMode::FULLSCREEN);
+        #endif
         glfwShowWindow(static_cast<GLFWwindow*>(GetWindowPointer()));
         return true;
     }
@@ -123,6 +133,9 @@ namespace Hell::BackEnd {
 
     void CleanUp() {
         Synth::CleanUp();
+        #ifndef _WIN32
+        Audio::CleanUp();
+        #endif
         TextureUploader::CleanUp();
         ResourceManager::CleanUp();
 

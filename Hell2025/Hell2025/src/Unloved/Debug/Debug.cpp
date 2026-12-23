@@ -116,11 +116,12 @@ namespace Debug {
             size3 += spaceSize;
         }
 
-        UIBackEnd::BlitText(color + GetFPSString(), "StandardFont", 1920, 0, Alignment::TOP_RIGHT, scale);
-        UIBackEnd::BlitText(color + renderTimeStr + spacing, "StandardFont", 1920 - size0, 0, Alignment::TOP_RIGHT, scale);
-        UIBackEnd::BlitText(color + "Render: ", "StandardFont", 1920 - size1, 0, Alignment::TOP_RIGHT, scale);
-        UIBackEnd::BlitText(color + updateTImeStr + spacing, "StandardFont", 1920 - size2, 0, Alignment::TOP_RIGHT, scale);
-        UIBackEnd::BlitText(color + "Update: ", "StandardFont", 1920 - size3, 0, Alignment::TOP_RIGHT, scale);
+        const int right = Config::GetResolutions().ui.x;
+        UIBackEnd::BlitText(color + GetFPSString(), "StandardFont", right, 0, Alignment::TOP_RIGHT, scale);
+        UIBackEnd::BlitText(color + renderTimeStr + spacing, "StandardFont", right - size0, 0, Alignment::TOP_RIGHT, scale);
+        UIBackEnd::BlitText(color + "Render: ", "StandardFont", right - size1, 0, Alignment::TOP_RIGHT, scale);
+        UIBackEnd::BlitText(color + updateTImeStr + spacing, "StandardFont", right - size2, 0, Alignment::TOP_RIGHT, scale);
+        UIBackEnd::BlitText(color + "Update: ", "StandardFont", right - size3, 0, Alignment::TOP_RIGHT, scale);
     }
 
     void BlitPianoInfo() {

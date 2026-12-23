@@ -45,8 +45,13 @@ endforeach()
 list(APPEND SOURCES
     platform/fmod_miniaudio.cpp
     platform/MemoryGuard.cpp
+    platform/CrashLog.cpp
     platform/ImageCompressor_bc7enc.cpp
     vendor/bc7enc/bc7enc.cpp)
+
+if(APPLE)
+    list(APPEND SOURCES platform/MacWindow.m)
+endif()
 
 add_executable(Hell2025 ${SOURCES})
 
@@ -88,7 +93,7 @@ target_link_libraries(Hell2025 PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 if(APPLE)
     # GLFW loads libEGL.dylib from the app bundle, see platform/MesaMac.h
     set_target_properties(Hell2025 PROPERTIES BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
-    target_link_libraries(Hell2025 PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
+    target_link_libraries(Hell2025 PRIVATE "-framework AppKit" "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
 endif()
 
 # ---- Include paths, same order as in Hell2025.vcxproj ------------------------------------------

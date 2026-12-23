@@ -39,6 +39,8 @@ namespace {
         std::array<ChannelImpl, MAX_CHANNELS> channels;
         uint32_t searchStart = 0;
         int channelGroup = 0;
+
+        ~SystemImpl();
     };
 
     std::unique_ptr<SystemImpl> g_impl;
@@ -63,6 +65,16 @@ namespace {
         channel.inUse = false;
         channel.paused = false;
         channel.generation++;
+    }
+
+    // The sound thread reads from the engine until ma_engine_uninit() has stopped it, so that has to happen before the memory is freed
+    SystemImpl::~SystemImpl() {
+        if (!initialized) return;
+        for (ChannelImpl& channel : channels) {
+            if (channel.inUse) FreeChannel(channel);
+        }
+        for (auto& sound : sounds) ma_sound_uninit(&sound->source);
+        ma_engine_uninit(&engine);
     }
 
     bool IsFinished(const ChannelImpl& channel) {
@@ -99,13 +111,6 @@ namespace FMOD {
     }
 
     FMOD_RESULT F_API System::release() {
-        if (g_impl && g_impl->initialized) {
-            for (ChannelImpl& channel : g_impl->channels) {
-                if (channel.inUse) FreeChannel(channel);
-            }
-            for (auto& sound : g_impl->sounds) ma_sound_uninit(&sound->source);
-            ma_engine_uninit(&g_impl->engine);
-        }
         g_impl.reset();
         return FMOD_OK;
     }

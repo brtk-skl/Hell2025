@@ -6,6 +6,7 @@
 #include "Hell/Serialization/Json.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <system_error>
@@ -34,6 +35,21 @@ namespace Config {
         Grass::LoadFromDisk();
         Moonlight::LoadFromDisk();
         Physics::LoadFromDisk();
+    }
+
+    // The picture is stretched over the whole window, so on a screen that is not 16:9 it needs the shape of the screen.
+    // Heights stay as they are. Call before the framebuffers are created.
+    void FitToScreen(int screenWidth, int screenHeight) {
+        if (screenWidth <= 0 || screenHeight <= 0) return;
+        const float aspect = std::clamp(float(screenWidth) / float(screenHeight), 1.25f, 2.4f);
+        if (std::abs(aspect - 16.0f / 9.0f) < 0.01f) return;
+
+        auto fit = [aspect](glm::ivec2& size, int step) { size.x = int(size.y * aspect / step + 0.5f) * step; };
+        fit(g_resolutions.gBuffer, 48); // Whole tiles, see TILE_SIZE, and whole compute groups at half size
+        g_resolutions.gBufferHalfRes = g_resolutions.gBuffer / 2;
+        fit(g_resolutions.finalImage, 2);
+        fit(g_resolutions.ui, 2);
+        fit(g_resolutions.hair, 2);
     }
 
     const Resolutions& GetResolutions() {

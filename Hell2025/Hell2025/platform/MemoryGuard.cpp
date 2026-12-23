@@ -25,7 +25,8 @@
 namespace {
     struct Entry { size_t bytes; std::string what; };
     std::mutex g_mutex;
-    std::unordered_map<GLuint, Entry> g_textures, g_buffers;
+    auto& g_textures = *new std::unordered_map<GLuint, Entry>; // Never freed: the watcher thread runs until the very end
+    auto& g_buffers = *new std::unordered_map<GLuint, Entry>;
     size_t g_textureBytes = 0, g_bufferBytes = 0;
 
     PFNGLTEXTURESTORAGE2DPROC g_storage2D;

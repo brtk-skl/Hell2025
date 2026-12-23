@@ -14,6 +14,7 @@
 #else
 #include <GLFW/glfw3.h>
 #include <cstdlib>
+#include "platform/MacWindow.h"
 #include "platform/MesaMac.h"
 #endif
 #include <iostream>
@@ -93,7 +94,14 @@ namespace Hell::BackEnd::GLFW {
         else if (windowedMode == WindowedMode::FULLSCREEN) {
             g_currentWindowWidth = g_fullscreenWidth;
             g_currentWindowHeight = g_fullscreenHeight;
+            #ifdef _WIN32
             g_window = glfwCreateWindow(g_fullscreenWidth, g_fullscreenHeight, "Unloved", g_monitor, NULL);
+            #else
+            // A borderless window instead of a GLFW full screen window. On macOS that one is minimized by Cmd+Tab, does not
+            // come back with Cmd+Tab, and may switch the display mode.
+            g_window = glfwCreateWindow(g_fullscreenWidth, g_fullscreenHeight, "Unloved", NULL, NULL);
+            if (g_window) glfwSetWindowPos(g_window, 0, 0);
+            #endif
         }
         g_windowedMode = windowedMode;
         if (g_window == NULL) {
@@ -154,9 +162,14 @@ namespace Hell::BackEnd::GLFW {
     }
 
     void Destroy() {
+        #ifdef _WIN32
         if (GetWindowedMode() == WindowedMode::FULLSCREEN) {
             ToggleFullscreen();
         }
+        #endif
+        #ifdef __APPLE__
+        MacWindow_CoverScreen(0);
+        #endif
         glfwDestroyCursor(g_cursorsPtrs[GLFW_ARROW_CURSOR]);
         glfwDestroyCursor(g_cursorsPtrs[GLFW_IBEAM_CURSOR]);
         glfwDestroyCursor(g_cursorsPtrs[GLFW_CROSSHAIR_CURSOR]);
@@ -174,9 +187,18 @@ namespace Hell::BackEnd::GLFW {
             g_currentWindowHeight = g_windowedHeight;
         }
         else if (windowedMode == WindowedMode::FULLSCREEN) {
+            #ifdef _WIN32
             g_currentWindowWidth = g_fullscreenWidth - 1;
             g_currentWindowHeight = g_fullscreenHeight - 1;
+            #else
+            g_currentWindowWidth = g_fullscreenWidth;
+            g_currentWindowHeight = g_fullscreenHeight;
+            #endif
         }
+
+        #ifdef __APPLE__
+        MacWindow_CoverScreen(windowedMode == WindowedMode::FULLSCREEN);
+        #endif
 
         glfwSetWindowMonitor(g_window, nullptr, 0, 0, g_currentWindowWidth, g_currentWindowHeight, g_mode->refreshRate);
         glfwSetWindowPos(g_window, 0, 0);

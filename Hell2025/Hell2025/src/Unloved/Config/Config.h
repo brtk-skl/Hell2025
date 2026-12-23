@@ -5,6 +5,7 @@
 
 namespace Config {
     void Init();
+    void FitToScreen(int screenWidth, int screenHeight); // Not used on Windows
 	const Resolutions& GetResolutions();
 	const float GetNearPlane();
 	const float GetFarPlane();

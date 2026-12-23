@@ -31,6 +31,7 @@ namespace Hell::Audio {
     };
 
     void Init();
+    void CleanUp();
     void Update();
     void LoadAudio(const std::string& filename);
     void StopAudio(const std::string& filename);
