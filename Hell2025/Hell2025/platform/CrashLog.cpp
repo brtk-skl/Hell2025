@@ -22,8 +22,7 @@ namespace {
     alignas(16) char g_stack[128 * 1024]; // The main thread may have crashed because its own stack is full
     pthread_t g_mainThread;
     void* g_loadAddress = nullptr;
-    std::atomic<bool> g_crashed = false;
-    thread_local bool t_reporting = false;
+    std::atomic<uintptr_t> g_reportingThread = 0;
 
     void Print(const char* text) {
         if (write(STDERR_FILENO, text, std::strlen(text)) < 0) return;
@@ -66,11 +65,13 @@ namespace {
     }
 
     void Handle(int signal, siginfo_t* info, void* context) {
-        if (!t_reporting && g_crashed.exchange(true)) {
+        const uintptr_t thisThread = reinterpret_cast<uintptr_t>(reinterpret_cast<void*>(pthread_self()));
+        uintptr_t reportingThread = 0;
+        const bool first = g_reportingThread.compare_exchange_strong(reportingThread, thisThread);
+        if (!first && reportingThread != thisThread) {
             for (;;) pause(); // Another thread is already writing its report and ends the process
         }
-        if (!t_reporting) { // Otherwise the report itself crashed: give up on it
-            t_reporting = true;
+        if (first) { // Otherwise the report itself crashed: give up on it
             alarm(10); // Never hang here
             Print("\n[CRASH] ");
             Print(Name(signal));
