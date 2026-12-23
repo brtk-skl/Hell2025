@@ -6,18 +6,19 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: port-mac
+  group: port-mac-probe
   cancel-in-progress: true
 
 jobs:
   mac:
-    runs-on: macos-26-intel # Baut fuer M-Chips. Die arm64-Rechner von GitHub sind oft ausgebucht.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     permissions:
       contents: read
       actions: read
     env:
       MACOSX_DEPLOYMENT_TARGET: '26.0'
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
     steps:
@@ -62,7 +63,7 @@ jobs:
           fi
           ls "$RUNNER_TEMP/physx/lib"
       - name: Spiel
-        timeout-minutes: 30 # ein Rechner von GitHub hing hier schon einmal fest
+        timeout-minutes: 75
         run: |
           xcodebuild -version; clang --version
           cmake -G Ninja -S Hell2025/Hell2025 -B build -DCMAKE_OSX_ARCHITECTURES=arm64 -DPHYSX_ROOT="$RUNNER_TEMP/physx" \
@@ -81,7 +82,7 @@ jobs:
 
   paket:
     needs: mac
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     timeout-minutes: 90
     permissions:
       contents: write
